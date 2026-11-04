@@ -369,7 +369,7 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
         state.hover_source = None;
         set_pstate(ui.ctx(), KEY, state.clone());
     }
-    if owner.is_none() && can_create && ui.button("Создать NURBS-области").clicked() {
+    if owner.is_none() && can_create && ui.button("Create NURBS Areas").clicked() {
         match app.run("nurbs.areas.create", json!({})) {
             Ok(value) => {
                 state.owner = value["id"].as_u64().map(NodeId);
@@ -413,18 +413,18 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
         })
         .copied()
         .collect();
-    if !extra.is_empty() && ui.button("Добавить выбранные разделители").clicked() {
+    if !extra.is_empty() && ui.button("Add Selected Dividers").clicked() {
         run(app, &mut state, "nurbs.areas.dividers", json!({"id":id.0,"add":extra.iter().map(|v|v.0).collect::<Vec<_>>()}));
     }
     if (owner.is_none() && !selected.is_empty()) || is_boundary {
-        if ui.button("Вернуться к NURBS-областям").clicked() {
+        if ui.button("Back to NURBS Areas").clicked() {
             run(app, &mut state, "select.set", json!({"ids":[id.0]}));
             app.select_tool("selection");
         }
         set_pstate(ui.ctx(), KEY, state);
         return false;
     }
-    ui.heading("NURBS-области");
+    ui.heading("NURBS Areas");
     if let Some(problem) = &spec.problem {
         ui.colored_label(ui.visuals().error_fg_color, problem);
     }
@@ -440,10 +440,10 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
         state.area = spec.faces.first().map(|f| f.id);
     }
     ui.horizontal_wrapped(|ui| {
-        if ui.button("Выбрать на холсте").clicked() {
+        if ui.button("Select on Canvas").clicked() {
             run(app, &mut state, "nurbs.areas.pick", json!({"id":id.0,"mode":"select"}));
         }
-        if state.mode != 0 && ui.button("Отмена").clicked() {
+        if state.mode != 0 && ui.button("Cancel").clicked() {
             cancel(app, &mut state);
         }
     });
@@ -456,7 +456,7 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
         ui.colored_label(ui.visuals().error_fg_color, &state.error);
     }
     if state.mode != 0 {
-        ui.label("Щёлкните область на холсте. Escape — отмена.");
+        ui.label("Click an area on the canvas. Escape cancels.");
     }
     set_pstate(ui.ctx(), KEY, state);
     true
@@ -473,13 +473,13 @@ fn area_color_button(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, f
     let swatch = egui::Color32::from_rgba_unmultiplied(r, g, b, (face.fill_opacity * 255.0).round() as u8);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
     egui::color_picker::show_color_at(ui.painter(), swatch, rect);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Цвет и прозрачность области"));
-    let response = response.on_hover_text("Цвет и прозрачность области");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Area Color and Opacity"));
+    let response = response.on_hover_text("Area Color and Opacity");
     crate::widgets::popover(&response, response.clicked(), |ui| {
         let mut picked = egui::Color32::from_rgb(r, g, b);
         let (color_changed, eyedropper) = color_picker::picker(ui, &mut picked);
         let mut opacity = f64::from(face.fill_opacity) * 100.0;
-        let opacity_changed = ui.add(egui::Slider::new(&mut opacity, 0.0..=100.0).text("Непрозрачность %")).changed();
+        let opacity_changed = ui.add(egui::Slider::new(&mut opacity, 0.0..=100.0).text("Opacity %")).changed();
         if color_changed || opacity_changed {
             // A batch settles the active interaction; it cannot be used as a drag preview.
             // Send both values so every preview is complete relative to its original snapshot.
@@ -550,8 +550,8 @@ fn object_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, own
     let mut visible = node.visible;
     ui.push_id(("area-properties", area.unwrap_or(owner).0), |ui| {
         ui.horizontal(|ui| {
-            let changed = ui.checkbox(&mut visible, "Видимость").changed();
-            let label = ui.label("Имя");
+            let changed = ui.checkbox(&mut visible, "Visibility").changed();
+            let label = ui.label("Name");
             let renamed = ui.text_edit_singleline(&mut name).labelled_by(label.id).changed();
             if changed || renamed {
                 run(app, state, "nurbs.areas.appearance", json!({"id":owner.0,"area":area.map(|id|id.0),"name":name,"visible":visible}));
@@ -572,7 +572,7 @@ fn transparency(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, owner:
     }
     let before = blend;
     ui.push_id(("area-transparency", area.unwrap_or(owner).0), |ui| {
-        let changed = ui.add(egui::Slider::new(&mut opacity, 0.0..=100.0).text("Непрозрачность %")).changed();
+        let changed = ui.add(egui::Slider::new(&mut opacity, 0.0..=100.0).text("Opacity %")).changed();
         if area.is_some() {
             craft_ui::ComboBox::from_id_salt("blend").selected_text(blend.label()).show_ui(ui, |ui| {
                 for mode in vectorcraft_color::BlendMode::ALL {
@@ -590,11 +590,11 @@ fn common_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
     object_controls(app, ui, state, id, None);
     transparency(app, ui, state, id, None);
     let mut region_colors = spec.region_colors;
-    if ui.checkbox(&mut region_colors, "Цвета регионов").changed() {
+    if ui.checkbox(&mut region_colors, "Region Colors").changed() {
         run(app, state, "nurbs.areas.appearance", json!({"id":id.0,"regionColors":region_colors}));
     }
     ui.horizontal(|ui| {
-        ui.label("Общий цвет");
+        ui.label("Common Color");
         let [r, g, b, _] = spec.common_appearance.fill_paint().color().unwrap_or(vectorcraft_color::Color::WHITE).to_rgba8(1.0);
         let mut color = [r, g, b];
         if ui.color_edit_button_srgb(&mut color).changed() {
@@ -602,12 +602,12 @@ fn common_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
         }
     });
     ui.horizontal(|ui| {
-        ui.label("Контур");
+        ui.label("Stroke");
         let [r, g, b, _] = spec.common_appearance.stroke_paint().color().unwrap_or(vectorcraft_color::Color::BLACK).to_rgba8(1.0);
         let mut color = [r, g, b];
         let changed = ui.color_edit_button_srgb(&mut color).changed();
         let mut width = spec.common_appearance.stroke().map_or(1.0, |s| s.width);
-        let label = ui.label("Толщина");
+        let label = ui.label("Width");
         let resized = ui.add(egui::DragValue::new(&mut width).range(0.0..=10000.0).speed(0.1)).labelled_by(label.id).changed();
         if changed || resized {
             live(
@@ -654,23 +654,23 @@ fn boundaries(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id: Node
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.horizontal(|ui| {
             let name = app.session.active().and_then(|d| d.doc.node(spec.base)).map(|n| n.display_name()).unwrap_or_default();
-            ui.strong(format!("База: {name}"));
-            if ui.button("Править базовую кривую").clicked() {
+            ui.strong(format!("Base: {name}"));
+            if ui.button("Edit Base Curve").clicked() {
                 edit_base(app, state, id, spec.base);
             }
         });
     });
     ui.add_space(6.0);
     state.hover_source = None;
-    for (label, source) in spec.dividers.iter().map(|id| ("Разделитель", *id)) {
+    for (label, source) in spec.dividers.iter().map(|id| ("Divider", *id)) {
         let row = ui.horizontal(|ui| {
-            let name = app.session.active().and_then(|d| d.doc.node(source)).map(|n| n.display_name()).unwrap_or_else(|| "Удалён".into());
+            let name = app.session.active().and_then(|d| d.doc.node(source)).map(|n| n.display_name()).unwrap_or_else(|| "Deleted".into());
             ui.label(format!("{label}: {name}"));
-            if ui.small_button("Править").clicked() {
+            if ui.small_button("Edit").clicked() {
                 run(app, state, "select.set", json!({"ids":[source.0]}));
                 app.select_tool("nurbs");
             }
-            if source != spec.base && ui.small_button("Убрать").clicked() {
+            if source != spec.base && ui.small_button("Remove").clicked() {
                 run(app, state, "nurbs.areas.dividers", json!({"id":id.0,"remove":[source.0]}));
             }
         });
@@ -695,24 +695,23 @@ fn fills(
     let targets = if targets.is_empty() { vec![face.id.0] } else { targets };
     let material = app.session.active().and_then(|d| vectorcraft_engine::cmd::nurbs_areas::material(&d.doc, face.material));
     ui.separator();
-    if ui.button("Загрузить растр…").clicked() {
+    if ui.button("Load Image…").clicked() {
         run(app, state, "nurbs.areas.loadRaster", json!({"id":id.0,"areas":targets}));
     }
     ui.horizontal_wrapped(|ui| {
         ui.push_id("selected-area-color", |ui| area_color_button(app, ui, state, face, &targets));
-        if ui.button("Текущая заливка").on_hover_text("Назначить текущий цвет, градиент или паттерн").clicked()
-        {
+        if ui.button("Current Fill").on_hover_text("Apply the current color, gradient, or pattern").clicked() {
             run(app, state, "nurbs.areas.fill", json!({"id":id.0,"areas":targets}));
         }
     });
     ui.horizontal_wrapped(|ui| {
-        if ui.button("Пипетка: копия").clicked() {
+        if ui.button("Eyedropper: Copy").clicked() {
             run(app, state, "nurbs.areas.pick", json!({"id":id.0,"area":face.id.0,"mode":"copy"}));
         }
-        if ui.button("Пипетка: связь").clicked() {
+        if ui.button("Eyedropper: Link").clicked() {
             run(app, state, "nurbs.areas.pick", json!({"id":id.0,"area":face.id.0,"mode":"link"}));
         }
-        if ui.button("Сделать уникальной").clicked() {
+        if ui.button("Make Unique").clicked() {
             run(app, state, "nurbs.areas.unique", json!({"id":id.0,"areas":targets}));
         }
     });
@@ -724,7 +723,7 @@ fn fills(
             }
         });
     }
-    ui.label(if uses > 1 { format!("Общая заливка: {uses} области") } else { "Независимая заливка".into() });
+    ui.label(if uses > 1 { format!("Shared fill: {uses} areas") } else { "Independent Fill".into() });
     object_controls(app, ui, state, id, Some(face.id));
     transparency(app, ui, state, id, Some(face.id));
     raster_controls(app, ui, state, id, &targets, material.as_ref());
@@ -745,7 +744,7 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
     if state.image.is_none_or(|id| !images.iter().any(|v| v.0 == id)) {
         state.image = images.first().map(|v| v.0);
     }
-    let image_label = ui.label("Растровая заливка");
+    let image_label = ui.label("Image Fill");
     let mut load = false;
     let mut picked = false;
     let mut restore = false;
@@ -758,7 +757,7 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
                     crate::widgets::icon_button(
                         ui,
                         if *enabled { "eye" } else { "eye-off" },
-                        if *enabled { "Временно отключить растр" } else { "Включить растр" },
+                        if *enabled { "Temporarily Hide Image Fill" } else { "Show Image Fill" },
                         false,
                         26.0,
                     )
@@ -767,11 +766,11 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
                 .inner;
             restore = ui
                 .push_id("raster-restore", |ui| {
-                    crate::widgets::icon_button_enabled(ui, "scaling", "Назначить растр / восстановить", false, state.image.is_some(), 26.0).clicked()
+                    crate::widgets::icon_button_enabled(ui, "scaling", "Apply Image / Restore Placement", false, state.image.is_some(), 26.0)
+                        .clicked()
                 })
                 .inner;
-            remove =
-                ui.push_id("raster-remove", |ui| crate::widgets::icon_button(ui, "trash-2", "Убрать растровую заливку", false, 26.0).clicked()).inner;
+            remove = ui.push_id("raster-remove", |ui| crate::widgets::icon_button(ui, "trash-2", "Remove Image Fill", false, 26.0).clicked()).inner;
         }
         craft_ui::ComboBox::from_id_salt((KEY, "image"))
             .selected_text(
@@ -779,10 +778,10 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
                     .image
                     .and_then(|id| images.iter().find(|v| v.0 == id))
                     .map(|v| v.1.clone())
-                    .unwrap_or_else(|| "Поместите растр в документ".into()),
+                    .unwrap_or_else(|| "Place an image in the document".into()),
             )
             .show_ui(ui, |ui| {
-                load = ui.selectable_label(false, "Загрузить растр с диска…").clicked();
+                load = ui.selectable_label(false, "Load Image from Disk…").clicked();
                 ui.separator();
                 for (id, label, _) in &images {
                     picked |= ui.selectable_value(&mut state.image, Some(*id), label).changed();
@@ -814,7 +813,7 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
             state.scale = 1.0;
         }
         let mut changed = false;
-        ui.label("Сдвиг (пиксели растра)");
+        ui.label("Offset (Image Pixels)");
         ui.horizontal_wrapped(|ui| {
             let x = ui.label("X");
             changed |= ui.add(egui::DragValue::new(&mut state.shift[0])).labelled_by(x.id).changed();
@@ -822,9 +821,9 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
             changed |= ui.add(egui::DragValue::new(&mut state.shift[1])).labelled_by(y.id).changed();
         });
         ui.horizontal_wrapped(|ui| {
-            let angle = ui.label("Поворот °");
+            let angle = ui.label("Rotation °");
             changed |= ui.add(egui::DragValue::new(&mut state.angle)).labelled_by(angle.id).changed();
-            let scale = ui.label("Масштаб");
+            let scale = ui.label("Scale");
             changed |= ui.add(egui::DragValue::new(&mut state.scale).speed(0.01).range(0.001..=1000.0)).labelled_by(scale.id).changed();
         });
         if changed {

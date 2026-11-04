@@ -50,7 +50,7 @@ fn picker_contents(ui: &mut Ui, color: &mut Color32) -> (bool, bool) {
         if numeric.toggle_button_ui(ui).changed() {
             ui.ctx().all_styles_mut(|style| style.visuals.numeric_color_space = numeric);
         }
-        if icon_button(ui, "copy", "Копировать цвет") {
+        if icon_button(ui, "copy", "Copy Color") {
             let text = match numeric {
                 egui::style::NumericColorSpace::GammaByte => format!("{}, {}, {}", channels[0], channels[1], channels[2]),
                 egui::style::NumericColorSpace::Linear => {
@@ -60,7 +60,7 @@ fn picker_contents(ui: &mut Ui, color: &mut Color32) -> (bool, bool) {
             };
             ui.copy_text(text);
         }
-        eyedropper = icon_button(ui, "pipette", "Взять цвет заливки объекта");
+        eyedropper = icon_button(ui, "pipette", "Pick an Object's Fill Color");
         let mut changed = false;
         match numeric {
             egui::style::NumericColorSpace::GammaByte => {

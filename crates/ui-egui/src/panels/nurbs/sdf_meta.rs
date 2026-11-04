@@ -32,8 +32,8 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
             !st.selection.objects.is_empty() && st.selection.objects.iter().all(|id| st.doc.node(*id).is_some_and(|n| source_path(n).is_ok()))
         });
         if ui
-            .add_enabled(enabled, egui::Button::new("Создать SDF Meta"))
-            .on_hover_text("Мета-композиция выделенных замкнутых контуров; debris у NURBS не участвуют")
+            .add_enabled(enabled, egui::Button::new("Create SDF Meta"))
+            .on_hover_text("Compose selected closed contours; NURBS debris are excluded")
             .clicked()
         {
             app.run("sdf.meta.create", json!({})).ok();
@@ -62,7 +62,7 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
     let names: Vec<_> = draft
         .components
         .iter()
-        .map(|c| st.doc.node(c.source).map(|n| n.display_name().to_string()).unwrap_or_else(|| format!("{} — отсутствует", c.source)))
+        .map(|c| st.doc.node(c.source).map(|n| n.display_name().to_string()).unwrap_or_else(|| format!("{} — missing", c.source)))
         .collect();
     let tools: Vec<_> = draft
         .components
@@ -93,29 +93,29 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
         set_pstate(ui.ctx(), STATE, state);
         return true;
     }
-    ui.heading("SDF Meta-композиция");
+    ui.heading("SDF Meta Composition");
     ui.label(title);
-    let visible_changed = ui.checkbox(&mut visible, "Видимость").changed();
+    let visible_changed = ui.checkbox(&mut visible, "Visibility").changed();
     let mut choose_owner = false;
     if selected != vec![id] {
-        choose_owner = ui.button("Выбрать композицию").clicked();
+        choose_owner = ui.button("Select Composition").clicked();
     }
     craft_ui::ComboBox::from_id_salt("sdf-meta-method").selected_text(draft.method.label()).show_ui(ui, |ui| {
         ui.selectable_value(&mut draft.method, vectorcraft_doc::sdf_meta::Method::Pixar, "Pixar / RiBlobby");
     });
     let mut changed = false;
     ui.horizontal(|ui| {
-        ui.label("Радиус влияния");
+        ui.label("Influence Radius");
         changed |= ui.add(egui::DragValue::new(&mut draft.radius).speed(0.5).range(0.01..=1e6)).changed();
     });
     ui.horizontal(|ui| {
-        ui.label("Порог поля");
+        ui.label("Field Threshold");
         changed |= ui.add(egui::DragValue::new(&mut draft.threshold).speed(0.01).range(0.01..=16.0)).changed();
     });
     // Scrub detail cheaply and rebuild only when its handle is released.
     let detail_id = egui::Id::unique(("sdf-meta-detail", uid, id.0));
     let mut detail = ui.ctx().data_mut(|d| d.get_temp::<u16>(detail_id)).unwrap_or(draft.detail);
-    let quality = ui.add(egui::Slider::new(&mut detail, 32..=256).text("Детальность"));
+    let quality = ui.add(egui::Slider::new(&mut detail, 32..=256).text("Detail"));
     if quality.changed() {
         ui.ctx().data_mut(|d| d.insert_temp(detail_id, detail));
     }
@@ -131,36 +131,35 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
     let mut width = draft.stroke.stroke_width();
     let mut stroke_changed = false;
     ui.horizontal(|ui| {
-        ui.label("Контур");
+        ui.label("Stroke");
         stroke_changed |= ui.color_edit_button_srgb(&mut rgb).changed();
         stroke_changed |= ui.add(egui::DragValue::new(&mut width).speed(0.1).range(0.0..=10000.0)).changed();
     });
     ui.separator();
-    ui.label("Компоненты · вес со знаком");
+    ui.label("Components · Signed Weight");
     let (mut edit, mut remove) = (None, None);
     let count = draft.components.len();
     for (index, c) in draft.components.iter_mut().enumerate() {
         ui.push_id(c.source.0, |ui| {
             ui.horizontal(|ui| {
                 changed |= ui.checkbox(&mut c.enabled, "").changed();
-                ui.label(names.get(index).map(String::as_str).unwrap_or("Контур"));
+                ui.label(names.get(index).map(String::as_str).unwrap_or("Stroke"));
                 changed |= ui.add(egui::DragValue::new(&mut c.weight).speed(0.05).range(-16.0..=16.0)).changed();
             });
             ui.horizontal(|ui| {
-                if ui.button("Править").clicked() {
+                if ui.button("Edit").clicked() {
                     edit = Some((c.source, tools[index]));
                 }
-                if ui.add_enabled(count > 1, egui::Button::new("Убрать")).on_hover_text("Вернуть исходную кривую в документ").clicked()
-                {
+                if ui.add_enabled(count > 1, egui::Button::new("Remove")).on_hover_text("Return the original curve to the document").clicked() {
                     remove = Some(c.source);
                 }
                 if c.weight < 0.0 {
-                    ui.label("Вычитание; цвет не участвует");
+                    ui.label("Subtracts; color is excluded");
                 }
             });
         });
     }
-    let add_clicked = ui.add_enabled(!add.is_empty(), egui::Button::new("Добавить выделенные контуры")).clicked();
+    let add_clicked = ui.add_enabled(!add.is_empty(), egui::Button::new("Add Selected Contours")).clicked();
     if let Some(problem) = &draft.problem {
         ui.colored_label(egui::Color32::LIGHT_RED, problem);
     }

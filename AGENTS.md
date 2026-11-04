@@ -12,6 +12,7 @@ Formerly **DrawCraft** (renamed 2026-10-01): old `.drawcraft` files and `"format
 `plan/` is gitignored (local only).
 
 ## Non-negotiables
+- **UI language (owner decision, 2026-11-05).** Write new user-facing labels, tooltips, dialogs, status messages and errors in English. Do not hardcode Russian or other non-English prose in the application UI. Preserve user-authored names, external data, localization catalogs and multilingual test fixtures.
 - **Clean-room: never use Adobe software (absolute rule, from the project owner).** Adobe's Terms of Use forbid reverse engineering, including observing a program's inputs and outputs to recreate it. So:
   - Never launch, run, script, automate (COM, AppleScript, ExtendScript, UI automation), screenshot or measure Illustrator or any other Adobe application, and never compare our output against one. Don't make test files with them, not even "synthetic" ones.
   - Never read, disassemble or copy anything inside an Adobe install (binaries, plug-ins, presets, procsets, resources, help files, fonts, ICC profiles).

@@ -18,11 +18,11 @@ editor is active. The object's settings are also available in Properties.
 - Ctrl-drag translates a branch; Alt-drag moves it along the incoming bone.
 - Shift-click joints to extend/toggle the selection; dragging moves the selection.
 - Delete/Backspace hides selected joints; it does not discard their coordinates.
-- Restore a joint under **Отдельные суставы**, using its visibility checkbox.
+- Restore a joint under **Individual Joints**, using its visibility checkbox.
   Its local X/Y values can be edited there as well.
 - Escape cancels a canvas drag. A committed drag is one Undo step.
 - Use Selection to move, scale or rotate the whole object.
-- **Отразить** mirrors the figure and exchanges anatomical left/right points,
+- **Mirror** mirrors the figure and exchanges anatomical left/right points,
   including hands and conventional facial landmark pairs.
 
 The neutral face and hands are schematic editable templates, not model output.

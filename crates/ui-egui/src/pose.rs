@@ -139,8 +139,8 @@ pub(crate) fn floating(app: &mut VectorcraftApp, ctx: &egui::Context) {
 
 fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
     let Some((id, mut pose)) = selected(app) else {
-        ui.label("Выберите Pose-объект");
-        if ui.button("Создать Pose").clicked() {
+        ui.label("Select a Pose object");
+        if ui.button("Create Pose").clicked() {
             app.run("pose.create", json!({})).ok();
         }
         return;
@@ -150,35 +150,35 @@ fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
     let allowed = (!app.session.in_interaction() || live) && app.session.active().is_some_and(|s| s.doc.is_editable(id));
     ui.add_enabled_ui(allowed, |ui| {
         ui.horizontal(|ui| {
-            ui.label("Схема");
+            ui.label("Schema");
             craft_ui::ComboBox::from_id_salt("pose-schema").selected_text(pose.schema.name()).show_ui(ui, |ui| {
                 ui.selectable_value(&mut pose.schema, Schema::Coco18, "COCO-18");
                 ui.selectable_value(&mut pose.schema, Schema::Body25, "BODY_25");
             });
         });
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut pose.parts.body, "Тело");
+            ui.checkbox(&mut pose.parts.body, "Body");
             ui.add_enabled_ui(pose.schema == Schema::Body25, |ui| {
-                ui.checkbox(&mut pose.parts.feet, "Стопы");
+                ui.checkbox(&mut pose.parts.feet, "Feet");
             });
-            ui.checkbox(&mut pose.parts.face, "Лицо");
+            ui.checkbox(&mut pose.parts.face, "Face");
         });
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut pose.parts.left_hand, "Левая кисть");
-            ui.checkbox(&mut pose.parts.right_hand, "Правая кисть");
+            ui.checkbox(&mut pose.parts.left_hand, "Left Hand");
+            ui.checkbox(&mut pose.parts.right_hand, "Right Hand");
         });
-        ui.add(egui::Slider::new(&mut pose.line_width, 0.1..=20.).text("Толщина связей"));
-        ui.add(egui::Slider::new(&mut pose.joint_radius, 0.1..=20.).text("Размер суставов"));
-        ui.add(egui::Slider::new(&mut pose.threshold, 0.0..=1.0).text("Уверенность"));
-        ui.checkbox(&mut pose.labels, "Подписи в редакторе");
-        ui.collapsing("Отдельные суставы", |ui| {
+        ui.add(egui::Slider::new(&mut pose.line_width, 0.1..=20.).text("Bone Width"));
+        ui.add(egui::Slider::new(&mut pose.joint_radius, 0.1..=20.).text("Joint Size"));
+        ui.add(egui::Slider::new(&mut pose.threshold, 0.0..=1.0).text("Confidence"));
+        ui.checkbox(&mut pose.labels, "Editor Labels");
+        ui.collapsing("Individual Joints", |ui| {
             let key = ui.scope_id().with(("pose-joint", id.0));
             let mut chosen = ui.ctx().data(|d| d.get_temp::<(usize, usize)>(key)).unwrap_or((0, 0));
             let name = |part: usize, index: usize| {
                 if part == 0 {
                     pose::BODY_NAMES.get(index).copied().unwrap_or("Joint").to_owned()
                 } else {
-                    format!("{} {}", ["Тело", "Лицо", "Левая кисть", "Правая кисть"].get(part).unwrap_or(&"?"), index)
+                    format!("{} {}", ["Body", "Face", "Left Hand", "Right Hand"].get(part).unwrap_or(&"?"), index)
                 }
             };
             craft_ui::ComboBox::from_id_salt("joint-choice").selected_text(name(chosen.0, chosen.1)).show_ui(ui, |ui| {
@@ -193,7 +193,7 @@ fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
             ui.ctx().data_mut(|d| d.insert_temp(key, chosen));
             let mut moved = None;
             if let Some(joint) = pose.joints_mut(chosen.0).and_then(|j| j.get_mut(chosen.1)) {
-                if ui.checkbox(&mut joint.enabled, "Видимость сустава").changed() && joint.enabled && joint.confidence == 0. {
+                if ui.checkbox(&mut joint.enabled, "Joint Visibility").changed() && joint.enabled && joint.confidence == 0. {
                     joint.confidence = 1.;
                 }
                 ui.horizontal(|ui| {
@@ -240,24 +240,25 @@ fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
     }
     ui.add_enabled_ui(!app.session.in_interaction(), |ui| {
         ui.horizontal(|ui| {
-            if crate::widgets::icon_button(ui, "dc-puppet", "Редактировать Pose", app.session.tool_id() == "poseEdit", 26.).clicked() {
+            if crate::widgets::icon_button(ui, "dc-puppet", "Edit Pose", app.session.tool_id() == "poseEdit", 26.).clicked() {
                 app.select_tool("poseEdit");
             }
-            if ui.button("Отразить").clicked() {
+            if ui.button("Mirror").clicked() {
                 app.run("pose.mirror", json!({"id":id.0})).ok();
             }
         });
         ui.horizontal_wrapped(|ui| {
-            for (label, command) in [("Импорт JSON", "pose.importFile"), ("Экспорт JSON", "pose.exportFile"), ("PNG: чёрный фон", "pose.exportPNG")]
+            for (label, command) in
+                [("Import JSON", "pose.importFile"), ("Export JSON", "pose.exportFile"), ("PNG: Black Background", "pose.exportPNG")]
             {
                 if ui.button(label).clicked() {
                     app.run(command, json!({})).ok();
                 }
             }
-            if ui.button("PNG: прозрачный").clicked() {
+            if ui.button("PNG: Transparent Background").clicked() {
                 app.run("pose.exportPNG", json!({"transparent":true})).ok();
             }
         });
     });
-    ui.label("Drag: поворот ветви · Ctrl: смещение · Alt: вдоль кости · Root: вся фигура");
+    ui.label("Drag: rotate branch · Ctrl: move · Alt: along bone · Root: move entire pose");
 }

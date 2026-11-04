@@ -170,7 +170,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     }
     ui.separator();
     let Some((id, label, root, doc)) = selected(app) else {
-        ui.label("Нет подходящего выделенного объекта NURBS / Area / Region.");
+        ui.label("No supported NURBS, Area, or Region object selected.");
         return;
     };
     let mut path = picked(app, id);

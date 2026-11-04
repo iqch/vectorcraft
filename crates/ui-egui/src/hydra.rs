@@ -567,15 +567,15 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
         ctx,
         |ui| {
             let Some(id) = selected(app) else {
-                ui.label("Выберите Hydra-объект или создайте его из USD.");
+                ui.label("Select a Hydra object or create one from a USD file.");
                 ui.horizontal(|ui| {
                     ui.add_sized([ui.available_width() - 220.0, 24.0], egui::TextEdit::singleline(&mut app.hydra_rt.source));
-                    if ui.button("Выбрать USD…").clicked() {
+                    if ui.button("Choose USD…").clicked() {
                         if let Some(path) = choose_source(app) {
                             app.hydra_rt.source = path;
                         }
                     }
-                    if ui.button("Создать").clicked() {
+                    if ui.button("Create").clicked() {
                         let path = app.hydra_rt.source.clone();
                         if let Err(e) = app.run("hydra.new", json!({"scene":path})) {
                             app.hydra_rt.message = e;
@@ -617,11 +617,11 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
             let mut inspect = false;
             let mut apply = false;
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut app.hydra_rt.tab, 0, "Вид");
-                ui.selectable_value(&mut app.hydra_rt.tab, 1, "Сцена и рендерер");
+                ui.selectable_value(&mut app.hydra_rt.tab, 0, "View");
+                ui.selectable_value(&mut app.hydra_rt.tab, 1, "Scene and Renderer");
                 ui.separator();
                 let mut live = !app.hydra_rt.live_disabled;
-                if ui.checkbox(&mut live, "Автообновление ≤ 4/с").changed() {
+                if ui.checkbox(&mut live, "Auto-update ≤ 4/s").changed() {
                     app.hydra_rt.live_disabled = !live;
                     if live {
                         render = true;
@@ -629,10 +629,10 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
                         app.hydra_rt.pending = None;
                     }
                 }
-                if ui.button("Рассчитать").clicked() {
+                if ui.button("Render").clicked() {
                     render = true;
                 }
-                if is_running(app) && ui.button("Стоп").clicked() {
+                if is_running(app) && ui.button("Stop").clicked() {
                     cancel(app);
                 }
             });
@@ -644,16 +644,16 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
             }
             ui.separator();
             ui.horizontal(|ui| {
-                if app.hydra_rt.live_disabled && ui.button("Применить").clicked() {
+                if app.hydra_rt.live_disabled && ui.button("Apply").clicked() {
                     apply = true;
                 }
                 ui.label(&app.hydra_rt.message);
                 if app.hydra_rt.pending.is_some() {
                     ui.spinner();
-                    ui.label("Ожидает последняя настройка");
+                    ui.label("Latest settings pending");
                 }
                 if let Some(ms) = info.get("elapsedMs").and_then(Value::as_f64) {
-                    ui.label(format!("{ms:.0} мс"));
+                    ui.label(format!("{ms:.0} ms"));
                 }
             });
             let changed = config != before;
@@ -703,18 +703,18 @@ fn view_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, config
     let image_height = (image_width * config.height as f32 / config.width.max(1) as f32).clamp(220.0, 470.0);
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(egui::vec2(200.0, image_height), egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.label(egui::RichText::new("Камера").strong());
+            ui.label(egui::RichText::new("Camera").strong());
             egui::ComboBox::from_id_salt("hydra-camera")
                 .width(185.0)
-                .selected_text(if config.camera.is_empty() { "Свободный вид" } else { &config.camera })
+                .selected_text(if config.camera.is_empty() { "Free View" } else { &config.camera })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut config.camera, String::new(), "Свободный вид");
+                    ui.selectable_value(&mut config.camera, String::new(), "Free View");
                     for camera in info.get("cameras").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
                         ui.selectable_value(&mut config.camera, camera.to_string(), camera);
                     }
                 });
             ui.add_enabled_ui(config.camera.is_empty(), |ui| {
-                if ui.checkbox(&mut config.frame_scene, "Вписывать сцену").changed() && !config.frame_scene {
+                if ui.checkbox(&mut config.frame_scene, "Frame Scene").changed() && !config.frame_scene {
                     if let Some(distance) = info.get("resolvedDistance").and_then(Value::as_f64) {
                         config.distance = distance * config.zoom;
                     }
@@ -725,10 +725,10 @@ fn view_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, config
                     }
                 }
                 ui.horizontal(|ui| {
-                    ui.label("Дистанция");
+                    ui.label("Distance");
                     ui.add_enabled(!config.frame_scene, egui::DragValue::new(&mut config.distance).range(0.0001..=1e12).speed(0.1));
                 });
-                ui.label("Центр камеры");
+                ui.label("Camera Center");
                 for (label, value) in ["X", "Y", "Z"].into_iter().zip(config.target.iter_mut()) {
                     ui.horizontal(|ui| {
                         ui.label(label);
@@ -736,9 +736,9 @@ fn view_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, config
                     });
                 }
                 ui.separator();
-                angle_number(ui, "Тангаж", &mut config.pitch, -90.0..=90.0);
-                angle_number(ui, "Крен", &mut config.roll, -180.0..=180.0);
-                angle_number(ui, "Рысканье", &mut config.yaw, -180.0..=180.0);
+                angle_number(ui, "Pitch", &mut config.pitch, -90.0..=90.0);
+                angle_number(ui, "Roll", &mut config.roll, -180.0..=180.0);
+                angle_number(ui, "Yaw", &mut config.yaw, -180.0..=180.0);
                 angle_number(ui, "FOV", &mut config.fov, 1.0..=179.99);
                 ui.horizontal(|ui| {
                     ui.label("Zoom");
@@ -746,25 +746,22 @@ fn view_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, config
                 });
             });
             if !config.camera.is_empty() {
-                ui.label("Трансформация и объектив берутся из USD-камеры.");
+                ui.label("Transform and lens settings come from the USD camera.");
             }
         });
         ui.vertical(|ui| {
             ui.spacing_mut().slider_width = (image_width - 160.0).max(100.0);
             preview(app, ui, id, egui::vec2(image_width, image_height));
             ui.add_enabled_ui(config.camera.is_empty(), |ui| {
-                ui.add(egui::Slider::new(&mut config.yaw, -180.0..=180.0).text("Рысканье").suffix("°"));
+                ui.add(egui::Slider::new(&mut config.yaw, -180.0..=180.0).text("Yaw").suffix("°"));
                 ui.add(egui::Slider::new(&mut config.zoom, 0.01..=100.0).logarithmic(true).text("Zoom ×"));
             });
-            ui.add_sized(
-                [image_width, 24.0],
-                egui::TextEdit::singleline(&mut config.camera).hint_text("Путь USD-камеры; пустое поле — свободный вид"),
-            );
+            ui.add_sized([image_width, 24.0], egui::TextEdit::singleline(&mut config.camera).hint_text("USD camera path; leave empty for Free View"));
         });
         ui.add_enabled_ui(config.camera.is_empty(), |ui| {
             ui.horizontal_top(|ui| {
                 for (label, value, min, max) in
-                    [("Тангаж", &mut config.pitch, -90.0, 90.0), ("Крен", &mut config.roll, -180.0, 180.0), ("FOV", &mut config.fov, 1.0, 179.99)]
+                    [("Pitch", &mut config.pitch, -90.0, 90.0), ("Roll", &mut config.roll, -180.0, 180.0), ("FOV", &mut config.fov, 1.0, 179.99)]
                 {
                     ui.vertical(|ui| {
                         ui.label(label);
@@ -781,7 +778,7 @@ fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, config: &mut Spec
     ui.horizontal(|ui| {
         ui.label("USD");
         ui.add_sized([(ui.available_width() - 275.0).max(120.0), 24.0], egui::TextEdit::singleline(&mut config.scene));
-        if ui.button("Заменить сцену…").clicked() {
+        if ui.button("Replace Scene…").clicked() {
             if let Some(path) = choose_source(app) {
                 config.scene = path;
                 config.camera.clear();
@@ -790,12 +787,12 @@ fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, config: &mut Spec
                 *reload = true;
             }
         }
-        if ui.button("Перезагрузить").clicked() {
+        if ui.button("Reload").clicked() {
             *reload = true;
         }
     });
     ui.horizontal(|ui| {
-        ui.label("Рендерер");
+        ui.label("Renderer");
         egui::ComboBox::from_id_salt("hydra-renderer").width(260.0).selected_text(&config.renderer).show_ui(ui, |ui| {
             for renderer in info.get("renderers").and_then(Value::as_array).into_iter().flatten() {
                 if let Some(id) = renderer.get("id").and_then(Value::as_str) {
@@ -808,13 +805,13 @@ fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, config: &mut Spec
                 }
             }
         });
-        ui.label("Размер, px");
+        ui.label("Size, px");
         ui.add(egui::DragValue::new(&mut config.width).range(1..=16384));
         ui.label("×");
         ui.add(egui::DragValue::new(&mut config.height).range(1..=16384));
     });
     ui.horizontal(|ui| {
-        ui.label("Кадр");
+        ui.label("Frame");
         ui.spacing_mut().slider_width = (ui.available_width() - 185.0).max(180.0);
         let first = info.get("startFrame").and_then(Value::as_f64).unwrap_or(1.0);
         let last = info.get("endFrame").and_then(Value::as_f64).unwrap_or(1.0).max(first);
@@ -823,28 +820,28 @@ fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, config: &mut Spec
         ui.label(format!("[{first}…{last}]"));
     });
     ui.horizontal(|ui| {
-        ui.label("Детальность");
+        ui.label("Detail");
         ui.add(egui::Slider::new(&mut config.complexity, 1.0..=2.0).step_by(0.05));
-        egui::ComboBox::from_label("Режим").selected_text(&config.draw_mode).show_ui(ui, |ui| {
+        egui::ComboBox::from_label("Mode").selected_text(&config.draw_mode).show_ui(ui, |ui| {
             for (id, label) in [
-                ("smooth", "Сглаженный"),
-                ("flat", "Плоское освещение"),
-                ("wireframe", "Каркас"),
-                ("wireOnSurface", "Каркас на поверхности"),
-                ("points", "Точки"),
-                ("geometry", "Геометрия"),
-                ("geometryFlat", "Геометрия: плоская"),
-                ("geometrySmooth", "Геометрия: гладкая"),
+                ("smooth", "Smooth"),
+                ("flat", "Flat Shading"),
+                ("wireframe", "Wireframe"),
+                ("wireOnSurface", "Wire on Surface"),
+                ("points", "Points"),
+                ("geometry", "Geometry"),
+                ("geometryFlat", "Geometry: Flat"),
+                ("geometrySmooth", "Geometry: Smooth"),
             ] {
                 ui.selectable_value(&mut config.draw_mode, id.into(), label);
             }
         });
     });
     ui.horizontal(|ui| {
-        ui.checkbox(&mut config.lighting, "Освещение");
-        ui.checkbox(&mut config.scene_materials, "Материалы USD");
-        ui.checkbox(&mut config.scene_lights, "Свет USD");
-        egui::ComboBox::from_label("Отсечение").selected_text(&config.cull_style).show_ui(ui, |ui| {
+        ui.checkbox(&mut config.lighting, "Lighting");
+        ui.checkbox(&mut config.scene_materials, "USD Materials");
+        ui.checkbox(&mut config.scene_lights, "USD Lights");
+        egui::ComboBox::from_label("Culling").selected_text(&config.cull_style).show_ui(ui, |ui| {
             for id in ["none", "back", "front", "backUnlessDoubleSided"] {
                 ui.selectable_value(&mut config.cull_style, id.into(), id);
             }
@@ -856,38 +853,38 @@ fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, config: &mut Spec
         ui.checkbox(&mut config.show_proxy, "proxy");
         ui.checkbox(&mut config.show_render, "render");
         ui.separator();
-        ui.label("Лимит, с");
+        ui.label("Time Limit, s");
         ui.add(egui::DragValue::new(&mut config.timeout).range(1..=3600));
-        ui.label("Итерации");
+        ui.label("Iterations");
         ui.add(egui::DragValue::new(&mut config.iterations).range(1..=4096));
     });
-    ui.collapsing("Параметры выбранного рендерера", |ui| {
+    ui.collapsing("Selected Renderer Settings", |ui| {
         if info.get("renderer").and_then(Value::as_str) != Some(config.renderer.as_str()) {
-            ui.label("Обновите сведения после выбора рендерера.");
+            ui.label("Refresh information after selecting a renderer.");
         } else {
             delegate_controls(ui, config, info);
         }
-        if ui.button("Обновить сведения").clicked() {
+        if ui.button("Refresh Information").clicked() {
             *inspect = true;
         }
     });
     ui.separator();
     scene_tree(app, ui, config, info);
-    ui.collapsing("Среда выполнения", |ui| {
-        ui.label("Каталог SDK");
+    ui.collapsing("Runtime Environment", |ui| {
+        ui.label("SDK Directory");
         ui.text_edit_singleline(&mut app.hydra_rt.sdk);
-        ui.label("Дополнительные пути плагинов (разделитель ;)");
+        ui.label("Additional Plugin Paths (; separated)");
         ui.text_edit_singleline(&mut app.hydra_rt.plugin_path);
     });
 }
 
 fn delegate_controls(ui: &mut egui::Ui, config: &mut Spec, info: &Value) {
     let Some(settings) = info.get("rendererSettings").and_then(Value::as_array) else {
-        ui.label("Сведения ещё не загружены.");
+        ui.label("Information has not been loaded yet.");
         return;
     };
     if settings.is_empty() {
-        ui.label("Рендерер не публикует дополнительных параметров. Samples для него не применяется.");
+        ui.label("The renderer exposes no additional settings. Samples does not apply to this renderer.");
     }
     for setting in settings {
         let Some(key) = setting.get("key").and_then(Value::as_str) else {
@@ -929,10 +926,10 @@ fn delegate_controls(ui: &mut egui::Ui, config: &mut Spec, info: &Value) {
                         ui.text_edit_singleline(v);
                     }
                     _ => {
-                        ui.label("Тип значения не поддерживается");
+                        ui.label("Unsupported value type");
                     }
                 }
-                if ui.small_button("Сброс").clicked() {
+                if ui.small_button("Reset").clicked() {
                     config.renderer_settings.remove(key);
                     if is_samples {
                         config.samples = 64;
@@ -947,23 +944,23 @@ fn delegate_controls(ui: &mut egui::Ui, config: &mut Spec, info: &Value) {
             config.renderer_settings.insert(key.into(), value);
         }
     }
-    ui.label("Samples (если опубликован делегатом) — выборки на пиксель: больше выборок уменьшает шум и увеличивает время расчёта.");
+    ui.label("Samples (if exposed by the delegate) are samples per pixel: more samples reduce noise and increase render time.");
 }
 
 fn scene_tree(app: &mut VectorcraftApp, ui: &mut egui::Ui, config: &mut Spec, info: &Value) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("USD-дерево").strong());
-        ui.add(egui::TextEdit::singleline(&mut app.hydra_rt.tree_filter).hint_text("Поиск по пути").desired_width(220.0));
-        if ui.button("Включить все").clicked() {
+        ui.label(egui::RichText::new("USD Tree").strong());
+        ui.add(egui::TextEdit::singleline(&mut app.hydra_rt.tree_filter).hint_text("Search by path").desired_width(220.0));
+        if ui.button("Enable All").clicked() {
             config.excluded_paths.clear();
         }
     });
     let Some(nodes) = info.get("tree").and_then(Value::as_array) else {
-        ui.label("Сведения о дереве ещё не загружены.");
+        ui.label("Scene tree information has not been loaded yet.");
         return;
     };
     if info.get("treeTruncated").and_then(Value::as_bool) == Some(true) {
-        ui.label("Показаны первые 20 000 узлов сцены.");
+        ui.label("Showing the first 20,000 scene nodes.");
     }
     let filter = app.hydra_rt.tree_filter.to_lowercase();
     let rows: Vec<_> = nodes

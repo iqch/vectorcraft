@@ -4,7 +4,7 @@ Implemented 2026-11-03. Build and behavioural tests are handed off for manual ex
 
 Select one or more closed paths, ellipses, rectangles or native NURBS curves, then
 choose **Object > NURBS > Create SDF Meta Composition**. The NURBS panel also has
-**Создать SDF Meta**. Open paths and raster images are not contour sources.
+**Create SDF Meta**. Open paths and raster images are not contour sources.
 
 The composition keeps the original curves as editable components. Their ordinary
 rendering is hidden inside an empty clipping group. The generated result consists
@@ -18,14 +18,14 @@ Select the composition and open the **NURBS** panel. Its SDF Meta section provid
 - Component weights from -16 to +16. Positive weights add field strength;
   negative weights subtract it. Zero disables influence without losing the value's
   source. The checkbox temporarily excludes a component without changing its weight.
-- **Править** selects the original component and activates NURBS Edit or Direct
+- **Edit** selects the original component and activates NURBS Edit or Direct
   Selection. Its fill can be changed through the ordinary Properties/Fill panels.
   Editing the source geometry or positive fill updates the composition automatically.
-- **Выбрать композицию** returns selection to the result.
-- **Убрать** releases a component back into the document, preserving its geometry
+- **Select Composition** returns selection to the result.
+- **Remove** releases a component back into the document, preserving its geometry
   and appearance. The final component cannot be removed.
-- Select the composition together with other closed paths, then use **Добавить
-  выделенные контуры** to add them. New curves never join automatically.
+- Select the composition together with other closed paths, then use **Add Selected
+  Contours** to add them. New curves never join automatically.
 - Influence radius, field threshold and contour detail (32–256 samples along the
   longest side). Detail rebuilds on slider release. Weight/radius changes preview
   during dragging and commit as one Undo step; Escape cancels the preview.

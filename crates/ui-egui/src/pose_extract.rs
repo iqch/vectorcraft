@@ -150,7 +150,7 @@ mod native {
         rt.models = models;
         rt.selected = rt.models.iter().position(|m| !m.detector).unwrap_or(0);
         rt.detector = rt.models.iter().position(|m| m.detector).unwrap_or(0);
-        rt.message = "Модели найдены. Выберите источник и запустите обработку.".into();
+        rt.message = "Models found. Choose a source and start processing.".into();
         Ok(())
     }
     fn folder() -> Result<PathBuf, String> {
@@ -222,7 +222,7 @@ mod native {
             "pose.extract.cancel" => {
                 app.pose_extract_rt.job = None;
                 app.pose_extract_rt.queued.clear();
-                app.pose_extract_rt.message = "Обработка отменена".into();
+                app.pose_extract_rt.message = "Processing canceled".into();
                 Ok(json!({"cancelled":true}))
             }
             _ => Ok(
@@ -243,7 +243,7 @@ mod native {
             return Err("Pose extraction is already running".into());
         }
         if crate::remove_background::running(app) {
-            return Err("Другая ONNX-операция ещё выполняется".into());
+            return Err("Another ONNX operation is still running".into());
         }
         if app.pose_extract_rt.models.is_empty() {
             load(&mut app.pose_extract_rt)?;
@@ -312,7 +312,7 @@ mod native {
             process.creation_flags(0x08000000);
         }
         let child = process.spawn().map_err(|e| e.to_string())?;
-        app.pose_extract_rt.message = format!("{} — обработка; журнал: {}", model.name, dir.display());
+        app.pose_extract_rt.message = format!("{} — processing; log: {}", model.name, dir.display());
         app.pose_extract_rt.job = Some(Job { child, document, source, folder: dir.clone(), automatic });
         Ok(json!({"started":true,"logs":dir}))
     }
@@ -348,7 +348,7 @@ mod native {
             && app.session.active().map(|s| s.uid) != Some(job.document)
             && app.session.documents().iter().any(|s| s.uid == job.document)
         {
-            app.pose_extract_rt.message = "Результат готов. Вернитесь к исходному документу.".into();
+            app.pose_extract_rt.message = "Result ready. Return to the source document.".into();
             return;
         }
         let Some(job) = app.pose_extract_rt.job.take() else {
@@ -364,7 +364,7 @@ mod native {
                 serde_json::from_slice(&std::fs::read(job.folder.join("pose.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             let count = value["people"].as_array().ok_or("Invalid worker result")?.len();
             if count == 0 {
-                return Err("Люди не найдены. Попробуйте снизить порог или режим одного человека.".into());
+                return Err("No people found. Try lowering the threshold or using single-person mode.".into());
             }
             let width = value["canvas_width"].as_f64().filter(|v| *v > 0.).ok_or("Image width missing")?;
             let height = value["canvas_height"].as_f64().filter(|v| *v > 0.).ok_or("Image height missing")?;
@@ -393,10 +393,10 @@ mod native {
         })();
         match result {
             Ok(count) => {
-                app.pose_extract_rt.message = format!("Создано Pose-объектов: {count}. Журнал: {}", job.folder.display());
+                app.pose_extract_rt.message = format!("Pose objects created: {count}. Log: {}", job.folder.display());
             }
             Err(error) => {
-                let message = format!("{error}; журнал: {}", job.folder.display());
+                let message = format!("{error}; log: {}", job.folder.display());
                 app.ui.status = message.clone();
                 app.pose_extract_rt.message = message;
             }
@@ -410,7 +410,7 @@ mod native {
         let mut run = false;
         let mut refresh = false;
         let mut cancel = false;
-        egui::Window::new("Извлечь Pose из растра")
+        egui::Window::new("Extract Pose from Image")
             .id(egui::Id::unique("pose-extract-window"))
             .open(&mut open)
             .resizable(false)
@@ -420,48 +420,48 @@ mod native {
                 let busy = rt.job.is_some();
                 ui.add_enabled_ui(!busy, |ui| {
                     ui.horizontal(|ui| {
-                        ui.radio_value(&mut rt.from_file, false, "Выделенный растр");
-                        ui.radio_value(&mut rt.from_file, true, "Файл с диска");
+                        ui.radio_value(&mut rt.from_file, false, "Selected Image");
+                        ui.radio_value(&mut rt.from_file, true, "File from Disk");
                     });
                     craft_ui::ComboBox::from_id_salt("pose-extractor")
-                        .selected_text(rt.models.get(rt.selected).map_or("Выберите модель", |m| m.name.as_str()))
+                        .selected_text(rt.models.get(rt.selected).map_or("Choose a Model", |m| m.name.as_str()))
                         .show_ui(ui, |ui| {
                             for (i, m) in rt.models.iter().enumerate().filter(|(_, m)| !m.detector) {
                                 ui.selectable_value(
                                     &mut rt.selected,
                                     i,
-                                    format!("{} ({})", m.name, if m.whole_body { "тело, лицо, кисти" } else { "тело" }),
+                                    format!("{} ({})", m.name, if m.whole_body { "body, face, hands" } else { "body" }),
                                 );
                             }
                         });
-                    ui.checkbox(&mut rt.whole_image, "Один человек на весь растр (без детектора)");
+                    ui.checkbox(&mut rt.whole_image, "Single Person in Entire Image (No Detector)");
                     ui.add_enabled_ui(!rt.whole_image, |ui| {
                         craft_ui::ComboBox::from_id_salt("pose-detector")
-                            .selected_text(rt.models.get(rt.detector).filter(|m| m.detector).map_or("Детектор не найден", |m| m.name.as_str()))
+                            .selected_text(rt.models.get(rt.detector).filter(|m| m.detector).map_or("Detector Not Found", |m| m.name.as_str()))
                             .show_ui(ui, |ui| {
                                 for (i, m) in rt.models.iter().enumerate().filter(|(_, m)| m.detector) {
                                     ui.selectable_value(&mut rt.detector, i, &m.name);
                                 }
                             });
-                        ui.add(egui::Slider::new(&mut rt.threshold, 0.05..=0.95).text("Порог детектора"));
+                        ui.add(egui::Slider::new(&mut rt.threshold, 0.05..=0.95).text("Detector Threshold"));
                     });
                     ui.horizontal(|ui| {
-                        ui.label("Устройство");
+                        ui.label("Device");
                         craft_ui::ComboBox::from_id_salt("pose-device").selected_text(&rt.device).show_ui(ui, |ui| {
                             for device in ["cpu", "cuda", "directml"] {
                                 ui.selectable_value(&mut rt.device, device.into(), device);
                             }
                         });
-                        ui.add(egui::DragValue::new(&mut rt.threads).range(1..=64).prefix("Потоки "));
+                        ui.add(egui::DragValue::new(&mut rt.threads).range(1..=64).prefix("Threads "));
                     });
                     ui.horizontal(|ui| {
-                        run = ui.button("Извлечь Pose").clicked();
-                        refresh = ui.button("Обновить модели").clicked();
+                        run = ui.button("Extract Pose").clicked();
+                        refresh = ui.button("Refresh Models").clicked();
                     });
                 });
                 if busy {
                     ui.spinner();
-                    cancel = ui.button("Отмена").clicked();
+                    cancel = ui.button("Cancel").clicked();
                 }
                 ui.label(&rt.message);
             });
@@ -474,7 +474,7 @@ mod native {
         if cancel {
             app.pose_extract_rt.job = None;
             app.pose_extract_rt.queued.clear();
-            app.pose_extract_rt.message = "Обработка отменена".into();
+            app.pose_extract_rt.message = "Processing canceled".into();
         }
         if run {
             if let Err(e) = start(app) {

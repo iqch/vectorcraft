@@ -37,9 +37,9 @@ selection, navigation and the previous tool are preserved. The existing Copy/Lin
 eyedroppers still transfer area materials.
 
 Hovering a divider row temporarily highlights its retained NURBS geometry on the canvas.
-Assigned rasters retain the area's ordinary paint. **Временно отключить растр** shows
-that paint while retaining the image and placement; **Включить растр** restores it.
-**Убрать растровую заливку** removes the raster assignment and retains the paint.
+Assigned rasters retain the area's ordinary paint. **Temporarily Hide Image Fill** shows
+that paint while retaining the image and placement; **Show Image Fill** restores it.
+**Remove Image Fill** removes the raster assignment and retains the paint.
 Editing a colour while a raster is assigned updates its underlying ordinary paint.
 Shared materials share these changes. Retained document raster resources remain available
 for later reuse. Native files save the paint and raster-enabled state; older raster
