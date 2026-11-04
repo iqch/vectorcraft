@@ -71,7 +71,7 @@ impl Insertion {
         Some(Self { layer: st.active_layer, isolation: st.isolation, draw_mode: app.session.draw_mode, draw_inside: app.session.draw_inside })
     }
 
-    /// Make it where new art goes in `app`'s active document → where new art went before.
+    /// Make it where new art goes in `app`'s active document  where new art went before.
     fn set(self, app: &mut VectorcraftApp) -> Option<Self> {
         let st = app.session.doc_mut().ok()?;
         let (layer, isolation) = (std::mem::replace(&mut st.active_layer, self.layer), std::mem::replace(&mut st.isolation, self.isolation));
@@ -123,6 +123,7 @@ enum Pasted {
 
 /// Files being read for Place.
 pub struct Pending {
+    find_people: bool,
     /// The file's name ("photo.tif"; the names joined with ", " for the place cursor's files).
     pub(crate) name: String,
     /// What the status bar shows ("Placing photo.tif").
@@ -188,17 +189,31 @@ pub fn available(app: &VectorcraftApp) -> bool {
 
 /// `file.place` with `p` for the active document, its file read and decoded off the UI thread
 /// ([`vectorcraft_engine::Session::prepare_place`], [`vectorcraft_engine::cmd::place::PlaceJob::read`])
-/// → `{background: true, status}`; `dropped` when it was dropped on the canvas. The params are
+///  `{background: true, status}`; `dropped` when it was dropped on the canvas. The params are
 /// checked here first, so a bad one is an error at once. When no thread could start, the file is
-/// placed at once → `file.place`'s reply.
+/// placed at once  `file.place`'s reply.
 pub fn start(app: &mut VectorcraftApp, p: &Value, dropped: bool) -> Result<Value, String> {
+    let find_people = p["findPeople"].as_bool().unwrap_or(false);
+    let mut params = p.clone();
+    if let Some(map) = params.as_object_mut() {
+        map.remove("findPeople");
+    }
+    let p = &params;
     let job = app.session.prepare_place(p).map_err(|e| e.to_string())?;
     let name = job.name();
     let started = spawn(app, name.clone(), name, dropped, move || job.read().map(|r| Read::Place(Box::new(r))).map_err(|e| e.to_string()))?;
+    if started.is_some()
+        && let Some(pending) = app.placing.pending.last_mut()
+    {
+        pending.find_people = find_people;
+    }
     started.map_or_else(
         || {
             let r = app.session.execute("file.place", p).map_err(|e| e.to_string());
             app.sync_views();
+            if find_people && let Ok(result) = &r {
+                crate::pose_extract::placed(app, result);
+            }
             r
         },
         Ok,
@@ -206,7 +221,7 @@ pub fn start(app: &mut VectorcraftApp, p: &Value, dropped: bool) -> Result<Value
 }
 
 /// `file.place.queue` with `p` for the active document, its files read and their thumbnails made off
-/// the UI thread → `{background: true, status}`; the place cursor is loaded once they are ready. When no thread could start, the cursor is loaded at once → `file.place.queue`'s reply.
+/// the UI thread  `{background: true, status}`; the place cursor is loaded once they are ready. When no thread could start, the cursor is loaded at once  `file.place.queue`'s reply.
 pub fn start_queue(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> {
     let job = app.session.prepare_place_queue(p).map_err(|e| e.to_string())?;
     let names = job.names().join(", ");
@@ -224,10 +239,10 @@ pub fn start_queue(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String>
 }
 
 /// Before paste command `id` with `p`: what another app put on the system clipboard replaces the
-/// internal clipboard ([`VectorcraftApp::adopt_system_clipboard`]) → `None`, and the paste runs at
+/// internal clipboard ([`VectorcraftApp::adopt_system_clipboard`])  `None`, and the paste runs at
 /// once. For a Paste the user gives ([`crate::menus::invoke`]) where placed files are read off the
 /// UI thread ([`available`]), the bitmap's bytes are copied off the system clipboard at once and
-/// decoded on the thread that reads placed files, after the files started before it →
+/// decoded on the thread that reads placed files, after the files started before it 
 /// `{background: true, status}`: a bitmap the host converts to PNG is converted there
 /// ([`crate::SystemClipboard::read_deferred`]), and the bitmap is read as `clipboard.importImage`
 /// reads it ([`read_image`]). The paste runs once it is decoded, in the document it was given in,
@@ -296,7 +311,7 @@ pub fn adopt_for_paste(app: &mut VectorcraftApp, id: &str, p: &Value) -> Result<
 }
 
 /// Run `read` for the active document on the thread that reads the files, after the reads started
-/// before it (so a batch of large pictures is decoded one at a time, as at once) →
+/// before it (so a batch of large pictures is decoded one at a time, as at once) 
 /// `{background: true, status}`, or `None` when that thread could not start.
 fn spawn(
     app: &mut VectorcraftApp,
@@ -356,8 +371,18 @@ fn spawn_labeled(
         let _ = reader.send(job);
         app.placing.reader = Some(reader);
     }
-    app.placing.pending.push(Pending { name, label: label.clone(), doc, dropped, paste: chain.is_some(), chain, done, scope: completion });
-    let status = format!("{label}…");
+    app.placing.pending.push(Pending {
+        name,
+        label: label.clone(),
+        doc,
+        dropped,
+        paste: chain.is_some(),
+        chain,
+        done,
+        scope: completion,
+        find_people: false,
+    });
+    let status = format!("{label}.");
     app.status(status.clone());
     Ok(Some(json!({ "background": true, "status": status })))
 }
@@ -385,7 +410,7 @@ pub fn poll(app: &mut VectorcraftApp) {
         };
         let p = app.placing.pending.remove(0);
         // The status bar no longer says it is placing.
-        if app.ui.status == format!("{}…", p.label) {
+        if app.ui.status == format!("{}.", p.label) {
             app.ui.status.clear();
         }
         p.scope.clone().run(|| finish(app, &p, r));
@@ -437,7 +462,15 @@ fn finish(app: &mut VectorcraftApp, p: &Pending, r: Result<Read, String>) {
     }
     app.session.set_active(i);
     let r = match r {
-        Ok(Read::Place(read)) => app.session.place_read(*read).map(|_| ()).map_err(|e| e.to_string()),
+        Ok(Read::Place(read)) => match app.session.place_read(*read) {
+            Ok(result) => {
+                if p.find_people {
+                    crate::pose_extract::placed(app, &result);
+                }
+                Ok(())
+            }
+            Err(error) => Err(error.to_string()),
+        },
         Ok(Read::Queue(read)) => app.session.place_queue_read(read).map(|r| crate::place::show_thumbnails(app, &r)).map_err(|e| e.to_string()),
         Ok(Read::Paste(paste)) => return finish_paste(app, *paste),
         Err(e) => Err(e),

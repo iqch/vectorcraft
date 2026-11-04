@@ -42,12 +42,20 @@ pub mod marks;
 mod mem;
 pub mod metadata;
 pub mod node;
+pub mod nurbs_areas;
+pub mod nurbs_color;
+pub mod nurbs_debris;
+pub mod nurbs_region;
 pub mod objects_on_path;
 pub mod orient;
 pub mod overprint;
 pub mod pattern;
 pub mod perspective;
 mod pixels;
+pub mod pose;
+pub mod raster_parallel;
+mod raster_warp;
+pub mod sdf_meta;
 pub use pixels::{GraySource, MAX_RASTER_ALLOC};
 pub mod placed_document;
 pub mod plugin_data;
@@ -153,7 +161,7 @@ pub struct Document {
     pub version: u32,
     #[serde(default)]
     pub title: String,
-    /// Saved with File → Save as Template: opening it starts a new untitled document.
+    /// Saved with File  Save as Template: opening it starts a new untitled document.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub template: bool,
     #[serde(default)]
@@ -161,7 +169,7 @@ pub struct Document {
     /// The rulers' zero point in document coordinates. Moving it changes measurements, never art.
     #[serde(default, skip_serializing_if = "skip::is_default")]
     pub ruler_origin: Point,
-    /// View › Rulers › Change to Global / Artboard Rulers: whether the rulers and position fields
+    /// View > Rulers > Change to Global / Artboard Rulers: whether the rulers and position fields
     /// measure from [`Self::ruler_origin`] (global) or from the active artboard's own origin.
     /// Documents saved before the choice existed measured globally and open that way.
     #[serde(default = "RulerMode::legacy")]
@@ -195,15 +203,15 @@ pub struct Document {
     pub text_threads: Vec<Vec<NodeId>>,
     #[serde(default)]
     pub symbols: Vec<Symbol>,
-    /// Object › Graph › Design…: art graphs can draw as markers.
+    /// Object > Graph > Design.: art graphs can draw as markers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub graph_designs: Vec<GraphDesign>,
     #[serde(default)]
     pub guides: Vec<Guide>,
-    /// View → New View… (at most [`SavedView::MAX`]); saved with the document.
+    /// View  New View. (at most [`SavedView::MAX`]); saved with the document.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<SavedView>,
-    /// Select → Save Selection… (at most [`SavedSelection::MAX`]); saved with the document.
+    /// Select  Save Selection. (at most [`SavedSelection::MAX`]); saved with the document.
     #[serde(default, skip_serializing_if = "skip::is_empty_vec")]
     pub saved_selections: Shared<Vec<SavedSelection>>,
     /// Variables (data merge): named values bound to objects, applied per dataset.
@@ -215,7 +223,7 @@ pub struct Document {
     pub raster_effects_ppi: f64,
     #[serde(default)]
     pub images: BTreeMap<String, ImageBlob>,
-    /// Pattern swatch definitions (Object → Pattern).
+    /// Pattern swatch definitions (Object  Pattern).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patterns: Vec<PatternDef>,
     /// Pattern editing mode, while active.
@@ -233,30 +241,30 @@ pub struct Document {
     /// Foreign data preserved on round-trip.
     #[serde(default, skip_serializing_if = "skip::is_empty_map")]
     pub unknown: Shared<serde_json::Map<String, serde_json::Value>>,
-    /// Transparency panel → Page Isolated Blending: the page is an isolated transparency group,
+    /// Transparency panel  Page Isolated Blending: the page is an isolated transparency group,
     /// so top-level blend modes don't blend with what lies under the page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page_isolate: bool,
-    /// Transparency panel → Page Knockout Group: the page's elements (its layers; neutral layers
+    /// Transparency panel  Page Knockout Group: the page's elements (its layers; neutral layers
     /// pass their contents through) knock each other out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page_knockout: bool,
-    /// Swatches panel → Spot Colors: spot colours defined in Lab show and separate from their Lab
+    /// Swatches panel  Spot Colors: spot colours defined in Lab show and separate from their Lab
     /// values (on, the default) or from their working-CMYK equivalents (off)
     /// ([`Document::linked_color`]).
     #[serde(default = "yes", skip_serializing_if = "skip::is_true")]
     pub spot_use_lab: bool,
-    /// File → Document Setup (bleed, transparency grid, paper, type options).
+    /// File  Document Setup (bleed, transparency grid, paper, type options).
     #[serde(default, skip_serializing_if = "skip::is_default")]
     pub setup: DocSetup,
-    /// Layers panel → Paste Remembers Layers: pasted objects go back into the layers (by name)
+    /// Layers panel  Paste Remembers Layers: pasted objects go back into the layers (by name)
     /// they were copied from instead of the current layer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paste_remembers_layers: bool,
-    /// File → File Info (the title is [`Document::title`]).
+    /// File  File Info (the title is [`Document::title`]).
     #[serde(default, skip_serializing_if = "skip::is_default")]
     pub metadata: DocMetadata,
-    /// Effect → Document Raster Effects Settings besides the resolution
+    /// Effect  Document Raster Effects Settings besides the resolution
     /// ([`Document::raster_effects_ppi`]).
     #[serde(default, skip_serializing_if = "skip::is_default")]
     pub raster_effects: RasterEffectsSettings,
@@ -264,7 +272,7 @@ pub struct Document {
     /// save time only, so changing the view never marks the document modified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_view: Option<SavedView>,
-    /// View → Show Transparency Grid when the document was saved. Written at save time only,
+    /// View  Show Transparency Grid when the document was saved. Written at save time only,
     /// like [`Document::last_view`]; older files open with the grid hidden.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub transparency_grid: bool,
@@ -273,11 +281,11 @@ pub struct Document {
     /// only, like [`Document::last_view`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layers_open: Option<Vec<NodeId>>,
-    /// Edit → Assign Profile: the profiles the document is tagged with (files before format v3
+    /// Edit  Assign Profile: the profiles the document is tagged with (files before format v3
     /// kept them in `unknown`, see [`Document::migrate_color_profiles`]).
     #[serde(default, skip_serializing_if = "ColorProfiles::is_empty")]
     pub color_profiles: ColorProfiles,
-    /// File → Export for Screens: the settings it last exported with (`document.exportForScreens`
+    /// File  Export for Screens: the settings it last exported with (`document.exportForScreens`
     /// params), so the dialog reopens on them.
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub export_settings: serde_json::Map<String, serde_json::Value>,
@@ -285,22 +293,22 @@ pub struct Document {
     /// lose them. Separate from [`Document::unknown`], which holds foreign data by design.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
-    /// User slices (Slice tool, Object → Slice); object slices are [`Node::slice`].
+    /// User slices (Slice tool, Object  Slice); object slices are [`Node::slice`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slices: Vec<Slice>,
-    /// Object → Slice → Clip to Artboard: slices are clipped to the artboards and auto slices fill
+    /// Object  Slice  Clip to Artboard: slices are clipped to the artboards and auto slices fill
     /// them (on, the default); off, auto slices cover the art and the slices.
     #[serde(default = "yes", skip_serializing_if = "skip::is_true")]
     pub slices_clip_to_artboard: bool,
-    /// File → Print: the print settings saved with the document (`vectorcraft_pdf::PrintSettings`
+    /// File  Print: the print settings saved with the document (`vectorcraft_pdf::PrintSettings`
     /// as JSON: the print engine sits above this crate); `None` until they are set up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub print_setup: Option<serde_json::Value>,
-    /// Window → Asset Export: art collected for export ([`ExportAsset`]), in panel order. Their
+    /// Window  Asset Export: art collected for export ([`ExportAsset`]), in panel order. Their
     /// export settings are Export for Screens' ([`Document::export_settings`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assets: Vec<ExportAsset>,
-    /// Window › SVG Interactivity › Link JavaScript Files: the JavaScript files (paths or URLs, as
+    /// Window > SVG Interactivity > Link JavaScript Files: the JavaScript files (paths or URLs, as
     /// given) SVG export links with `<script>` elements, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub svg_scripts: Vec<String>,

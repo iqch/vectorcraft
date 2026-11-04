@@ -1,5 +1,5 @@
 use super::tabs::artboard_list;
-use super::{Arc, ROTATE_VIEW_ANGLES, Sense, Stroke, Tokens, Ui, VectorcraftApp, ZOOM_STOPS, json, theme, vec2, widgets, zoom_label};
+use super::{Arc, Sense, Stroke, Tokens, Ui, VectorcraftApp, ZOOM_STOPS, json, theme, vec2, widgets, zoom_label};
 
 /// Draw the status message, bounded readouts and artboard navigation controls.
 pub fn status_bar(app: &mut VectorcraftApp, ui: &mut Ui) {
@@ -9,6 +9,7 @@ pub fn status_bar(app: &mut VectorcraftApp, ui: &mut Ui) {
         .frame(egui::Frame::NONE.fill(t.panel).inner_margin(egui::Margin::symmetric(8, 0)).stroke(Stroke::new(1.0, t.border)))
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
+                page_color_button(app, ui);
                 let zoom = app.view().map(|v| v.zoom).unwrap_or(1.0);
                 let print = app.session.prefs.display_print_size;
                 let shown = crate::state::zoom_display_percent(zoom, print);
@@ -36,17 +37,32 @@ pub fn status_bar(app: &mut VectorcraftApp, ui: &mut Ui) {
                 });
                 let rot = app.view().map(|v| v.rotation).unwrap_or(0.0);
                 ui.name_inputs(tl!("Rotation"), |ui| {
-                    craft_ui::ComboBox::from_id_salt("rot-combo")
-                        .selected_text(egui::RichText::new(format!("{rot:.0}°")).size(11.5))
-                        .width(52.0)
-                        .show_ui(ui, |ui| {
-                            for (label, a) in ROTATE_VIEW_ANGLES {
-                                if ui.selectable_label((rot - a).abs() < 1e-9, label).clicked() {
-                                    // It fails only without a document, when there is no view to turn.
-                                    app.run("view.rotate", json!({"angle": a})).ok();
+                    let mut angle = (rot + 180.0).rem_euclid(360.0) - 180.0;
+                    let field = ui.add(egui::DragValue::new(&mut angle).speed(0.5).range(-180.0..=180.0).suffix("°"));
+                    let mut changed = field.changed();
+                    let button = ui.small_button("▾").on_hover_text("View angle: -180° to +180°, snap every 45°");
+                    egui::Popup::menu(&button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                        ui.set_min_width(280.0);
+                        let slider = ui.add(egui::Slider::new(&mut angle, -180.0..=180.0).show_value(false));
+                        if slider.changed() {
+                            let snap = (angle / 45.0).round() * 45.0;
+                            if (angle - snap).abs() <= 3.0 {
+                                angle = snap;
+                            }
+                            changed = true;
+                        }
+                        ui.horizontal(|ui| {
+                            for a in [-180, -135, -90, -45, 0, 45, 90, 135, 180] {
+                                if ui.small_button(format!("{a}°")).clicked() {
+                                    angle = f64::from(a);
+                                    changed = true;
                                 }
                             }
                         });
+                    });
+                    if changed {
+                        app.run("view.rotate", json!({"angle":angle})).ok();
+                    }
                 });
                 ui.separator();
                 // The artboard navigator has First and Previous, a field with the current artboard's
@@ -84,6 +100,22 @@ pub fn status_bar(app: &mut VectorcraftApp, ui: &mut Ui) {
                 status_readouts(app, ui, &t);
             });
         });
+}
+
+/// The active artboard's paper-color dialog, available without selecting a curve.
+fn page_color_button(app: &mut VectorcraftApp, ui: &mut Ui) {
+    let count = app.session.active().map_or(0, |s| s.doc.artboards.len());
+    let index = crate::panels::artboards::selected(app, count);
+    let color = app.session.active().and_then(|s| s.doc.artboards.get(index)).and_then(|a| a.color);
+    let fill = color.as_ref().map_or(egui::Color32::WHITE, crate::panels::c32);
+    let response =
+        ui.add_enabled(count > 0, egui::Button::new("").fill(fill).min_size(vec2(20.0, 18.0))).on_hover_text("Page background color (view only)");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, count > 0, "Page background color"));
+    if response.clicked()
+        && let Err(e) = app.run("ui.colorPicker", json!({"artboard":index}))
+    {
+        app.status(e);
+    }
 }
 
 /// The most recently measured status widths, scoped to this UI and display settings.

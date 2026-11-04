@@ -139,6 +139,12 @@ pub(super) fn selection_overlay(app: &mut VectorcraftApp, p: &egui::Painter, xf:
     }
     for id in st.selection.objects.iter().filter(|_| !big) {
         let Some(n) = st.doc.node(*id) else { continue };
+        let area_source = st.doc.ancestry(*id).is_some_and(|ancestors| {
+            ancestors.iter().any(|owner| st.doc.node(*owner).and_then(|n| n.extras().nurbs_areas.as_ref()).is_some_and(|s| s.dividers.contains(id)))
+        });
+        if area_source {
+            continue;
+        } // The NURBS tool owns only its edit handles.
         let color = c32(st.doc.layer_color(*id));
         let partial = st.selection.partial(*id);
         // Path outlines (and area type / placed document / image / mesh / symbol outlines;

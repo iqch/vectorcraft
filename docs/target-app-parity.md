@@ -1907,3 +1907,6 @@ A double-click on a Repeat (Radial, Grid or Mirror) with the Selection tool ente
 2026-10-28 Flare interaction: the center drag turns only the rays by one degree per document point of increasing pointer y and back at the same rate for decreasing y. This is an application rule independent of event frequency. Shift keeps the current turn; Space during either drag moves the flare without changing its size or turn, including the first drag sample. Releasing a modifier resumes from the current pointer position without catching up skipped rotation. Scores and remaining estimates unchanged.
 ## EPS Save evidence (2026-10-26)
 Ordinary Save and Save As keep EPS as EPS, with the chosen page frame, transparent margins and the complete editable VectorCraft document. Existing import-loss confirmation and transparency warnings remain; the Save TIFF preview is capped at 1024 pixels, while Export retains 2048. See [file-format-parity.md](file-format-parity.md#eps-save-and-source-protection) for limits and regression evidence. This narrows G9 save-back workflow coverage; native Illustrator editing-data fidelity, parity scores and hour estimates are unchanged.
+
+
+<!-- 2026-11-04: upstream 0.21 conflict metadata retained; local conflict-side notes preserved in docs/local-018-merge-history/docs-target-app-parity.md.md. Combined release validation pending. -->

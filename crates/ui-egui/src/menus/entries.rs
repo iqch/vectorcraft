@@ -110,6 +110,8 @@ pub fn menu_entries(app: &VectorcraftApp) -> Vec<MenuEntry> {
     for (title, items) in menu_tree_named(app.session.prefs.font_names_in_english) {
         flatten(app, vec![title.to_string()], &items, &mut out);
     }
+    #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+    out.extend(crate::python::entries());
     out
 }
 

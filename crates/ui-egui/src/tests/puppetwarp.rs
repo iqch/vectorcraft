@@ -6,6 +6,20 @@ use vectorcraft_engine::Session;
 use crate::{VectorcraftApp, chrome, tests_labels::painted_text};
 
 #[test]
+fn puppet_method_panel_is_only_visible_for_the_active_tool() {
+    let mut app = VectorcraftApp::new(Session::new(), Default::default());
+    app.run("file.new", json!({})).unwrap();
+    app.run("tool.select", json!({"tool":"puppetWarp"})).unwrap();
+    assert!(painted_text(&mut app, crate::toolbar::show).lines().any(|line| line == "Basic"));
+    app.run("object.puppetWarp.method", json!({"method":"ARAP"})).unwrap();
+    assert!(painted_text(&mut app, crate::toolbar::show).lines().any(|line| line == "ARAP"));
+    app.run("tool.select", json!({"tool":"selection"})).unwrap();
+    assert!(!painted_text(&mut app, crate::toolbar::show).lines().any(|line| line == "ARAP"));
+    app.run("tool.select", json!({"tool":"puppetWarp"})).unwrap();
+    assert!(painted_text(&mut app, crate::toolbar::show).lines().any(|line| line == "ARAP"));
+}
+
+#[test]
 fn the_control_bar_shows_puppet_warp_options() {
     let mut app = VectorcraftApp::new(Session::new(), Default::default());
     app.run("file.new", json!({"width": 300, "height": 300})).unwrap();

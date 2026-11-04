@@ -68,6 +68,7 @@ pub mod new_color_group;
 mod new_document;
 pub mod new_swatch;
 pub mod new_text_style;
+mod nurbs_vertex_color;
 pub mod objects_on_path_options;
 pub mod office_export;
 pub mod package;
@@ -312,6 +313,7 @@ registry! {
     GraphMarker: [graph_design::MARKER] => graph_design::MARKER_SPEC,
     GradientStop: ["gradientStop"] => gradient_stop::SPEC,
     ColorPicker: [color_picker::KIND] => color_picker::SPEC,
+    NurbsVertexColor: [nurbs_vertex_color::KIND] => nurbs_vertex_color::SPEC,
     GraphicStyleOptions: [graphic_style_options::KIND] => graphic_style_options::SPEC,
     CharStyleOptions: [char_style_options::KIND] => char_style_options::SPEC,
     NewTextStyle: [new_text_style::KIND] => new_text_style::SPEC,
@@ -536,7 +538,7 @@ pub(crate) fn can_reset(app: &VectorcraftApp) -> bool {
 }
 
 /// Reset (`ui.dialogReset`, or Cancel while Alt or Option is held): the open dialog's fields go
-/// back to their defaults and it stays open → the dialog; an error when no dialog is open or the
+/// back to their defaults and it stays open  the dialog; an error when no dialog is open or the
 /// open one has no Reset.
 pub(crate) fn reset(app: &mut VectorcraftApp) -> DialogResult {
     let Some(mut d) = app.ui.dialog.clone() else { return Err("no dialog open".into()) };

@@ -15,6 +15,7 @@ pub mod liquify;
 pub mod pathutil;
 pub mod perspective;
 mod puppet;
+pub mod puppet_solver;
 mod width;
 
 use std::sync::Arc;
@@ -26,7 +27,10 @@ use crate::Tool;
 
 pub use liquify::LiquifyTool;
 pub use perspective::{PerspectiveGridTool, PerspectiveSelectionTool};
-pub use puppet::{PinSet, PuppetWarpTool, mesh_for, mesh_input, rest_and_pins, warp_from_rest};
+pub use puppet::{
+    PinSet, PuppetWarpTool, mesh_for, mesh_for_resolution, mesh_input, rest_and_pins, warp_from_rest, warp_from_rest_with_method,
+    warp_from_rest_with_resolution,
+};
 pub use width::{WidthTool, stroke_owner};
 
 /// Create a distortion tool by id (None = not one of ours).

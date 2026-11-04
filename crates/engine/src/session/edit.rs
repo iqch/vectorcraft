@@ -28,6 +28,10 @@ impl Session {
             }
             cmd::objects_on_path::refresh(&before, doc);
             dim_changed = cmd::dimension::refresh(&before, doc)?;
+            vectorcraft_doc::nurbs_region::refresh(&before, doc).map_err(EngineError::Other)?;
+            vectorcraft_doc::nurbs_debris::refresh(&before, doc);
+            cmd::nurbs_areas::refresh(&before, doc)?;
+            vectorcraft_doc::sdf_meta::refresh(&before, doc).map_err(EngineError::Other)?;
             Ok(v)
         }) {
             Ok(v) => match cmd::shaper::refresh(&before, Arc::make_mut(&mut st.doc)) {
@@ -182,6 +186,12 @@ impl Session {
         let before = st.selection.objects.clone();
         let new_art = st.selection.new_art.clone();
         f(&st.doc, &mut st.selection);
+        // Pose artwork is generated: select the procedural owner, never loose bones.
+        let mut seen = std::collections::BTreeSet::new();
+        st.selection.objects =
+            st.selection.objects.iter().map(|id| vectorcraft_doc::pose::owner(&st.doc, *id).unwrap_or(*id)).filter(|id| seen.insert(*id)).collect();
+        st.selection.anchors.retain(|id, _| vectorcraft_doc::pose::owner(&st.doc, *id).is_none());
+        st.selection.segments.retain(|id, _| vectorcraft_doc::pose::owner(&st.doc, *id).is_none());
         st.selection.prune(&st.doc);
         // Lock Guides locks the paths made into guides too (#1534), and Lock Slices and Hide
         // Slices keep the slices out, whatever selects them.
@@ -189,6 +199,14 @@ impl Session {
         // The art on a locked artboard can't be selected, whatever selects it, except new art
         // that was selected and still is.
         st.protect_locked_artboards(&before, &new_art, None);
+        // Selecting the Areas container explicitly leaves source/face isolation.
+        // Otherwise a subsequent ordinary drag hits generated children instead of moving it.
+        if let [owner] = st.selection.objects.as_slice()
+            && st.doc.node(*owner).is_some_and(|n| n.extras().nurbs_areas.is_some())
+            && st.isolation.is_some_and(|scope| st.doc.ancestry(scope).is_some_and(|ids| ids.contains(owner)))
+        {
+            st.isolation = None;
+        }
         // Selecting art makes its layer (or sublayer) the current one, as in the Layers panel of
         // the reference app: new art then goes beside it.
         if st.selection.objects != before

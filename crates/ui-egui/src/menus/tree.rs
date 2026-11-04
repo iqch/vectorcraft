@@ -144,7 +144,38 @@ pub fn menu_tree_named(english_names: bool) -> Vec<(&'static str, Vec<Item>)> {
         (
             "Object",
             vec![
+                sub(
+                    "Hydra",
+                    vec![
+                        c("Create from USD…", "hydra.new"),
+                        c("Scene Settings…", "hydra.panel"),
+                        c("Render", "hydra.render"),
+                        c("Reload Scene", "hydra.reload"),
+                        c("Cancel Render", "hydra.cancel"),
+                    ],
+                ),
                 sub("Transform", transform_items()),
+                sub(
+                    "Pose",
+                    vec![
+                        c("Create Pose", "pose.create"),
+                        c("Edit Pose", "pose.edit"),
+                        cp("Extract Pose from Raster", "pose.extract.panel", json!({"source":"selection"})),
+                        cp("Extract Pose from Image File", "pose.extract.panel", json!({"source":"file"})),
+                        c("Import OpenPose JSON", "pose.importFile"),
+                        c("Export OpenPose JSON", "pose.exportFile"),
+                        c("Export Pose PNG", "pose.exportPNG"),
+                    ],
+                ),
+                sub(
+                    "NURBS",
+                    vec![
+                        c("Create NURBS Areas", "nurbs.areas.create"),
+                        c("Create SDF Meta Composition", "sdf.meta.create"),
+                        c("Create NURBS Region", "nurbs.region.create"),
+                        c("Attach NURBS Debris", "nurbs.debris.create"),
+                    ],
+                ),
                 sub("Arrange", arrange_items()),
                 sub(
                     "Align",
@@ -636,6 +667,7 @@ pub fn menu_tree_named(english_names: bool) -> Vec<(&'static str, Vec<Item>)> {
                 panel("Asset Export", crate::panels::asset_export::ID),
                 panel("Attributes", "attributes"),
                 panel("Blend", crate::panels::blend::ID),
+                panel("NURBS", crate::panels::nurbs::ID),
                 panel("Brushes", "brushes"),
                 panel("Color", "color"),
                 panel("Color Guide", "colorGuide"),

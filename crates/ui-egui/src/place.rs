@@ -1,4 +1,4 @@
-//! File → Place in the app: picking the files, the Place dialog's options, files dropped on the
+//! File  Place in the app: picking the files, the Place dialog's options, files dropped on the
 //! window, the loaded place cursor and the Control bar's image details. The engine places
 //! (`file.place`, `file.place.queue`); this gathers the files and options.
 
@@ -17,7 +17,7 @@ const THUMB: u32 = 64;
 /// Where the thumbnail sits from the pointer (points).
 const THUMB_OFFSET: egui::Vec2 = egui::vec2(14.0, 14.0);
 
-/// A file to place that arrived asynchronously (web): picked for File → Place (`drop: None`), or
+/// A file to place that arrived asynchronously (web): picked for File  Place (`drop: None`), or
 /// dropped on a canvas.
 pub struct PlaceArrival {
     pub name: String,
@@ -42,7 +42,7 @@ pub struct DropAt {
 pub enum DropTarget {
     /// The canvas of the document it was dropped on.
     Place(DropAt),
-    /// Opened as File → Open opens it: no document is open, the drop missed the canvas (the tab
+    /// Opened as File  Open opens it: no document is open, the drop missed the canvas (the tab
     /// bar), it is a document dropped where the platform doesn't say, or it is a library, a presets
     /// file, a plug-in or a shortcut set.
     Open,
@@ -57,6 +57,7 @@ pub fn is_document(name: &str) -> bool {
 /// The app's Place state (not saved with the preferences).
 #[derive(Default)]
 pub struct PlaceState {
+    find_people_cursor: Option<u64>,
     /// Web: the bytes of the files picked for the Place dialog, by name.
     picked: Vec<(String, Vec<u8>)>,
     /// The loaded cursor's thumbnails by file name.
@@ -93,17 +94,28 @@ impl PlaceState {
 /// Run engine command `id` itself (past the UI's handling of the same id); an error shows in the
 /// status bar.
 fn engine(app: &mut VectorcraftApp, id: &str, p: &Value) -> Result<Value, String> {
-    let r = app.session.execute(id, p).map_err(|e| e.to_string());
+    let find_people = p["findPeople"].as_bool().unwrap_or(false);
+    let mut params = p.clone();
+    if let Some(map) = params.as_object_mut() {
+        map.remove("findPeople");
+    }
+    let r = app.session.execute(id, &params).map_err(|e| e.to_string());
     app.sync_views();
     if let Err(e) = &r {
         app.status(e.clone());
     }
+    if id == "file.place"
+        && find_people
+        && let Ok(result) = &r
+    {
+        crate::pose_extract::placed(app, result);
+    }
     r
 }
 
-// ---------- File → Place… ----------
+// ---------- File  Place. ----------
 
-/// File → Place… (`file.place`): with a file (`path` or `name` + `dataBase64`), place it, centred
+/// File  Place. (`file.place`): with a file (`path` or `name` + `dataBase64`), place it, centred
 /// in the view unless `at`, `rect` or `replace` say otherwise (a text file without `text` options
 /// asks for them first); with `paths`, the Place dialog for them; with neither, pick the files
 /// first. The file is read and placed at once (MCP, scripts).
@@ -200,6 +212,9 @@ fn open_dialog(app: &mut VectorcraftApp, files: Vec<Value>) {
             "link": app.ui.place_link,
             "template": false,
             "replace": false,
+            "fit": false,
+            "clip": false,
+            "findPeople": false,
             "__replace": files.len() == 1 && one_object,
             "__documents": linked.contains(&true),
             "__others": linked.contains(&false),
@@ -266,7 +281,7 @@ fn lines(app: &mut VectorcraftApp, files: &[Value], units: vectorcraft_doc::Unit
 }
 
 /// The open Place dialog `d`'s lines about its files once they have been read off the UI thread
-/// ([`lines`]) → whether they are still being read.
+/// ([`lines`])  whether they are still being read.
 pub(crate) fn fill_lines(app: &mut VectorcraftApp, d: &mut crate::state::Dialog) -> bool {
     let Some((files, read)) = &app.place.reading_lines else { return false };
     if d.fields.get("files") != Some(files) {
@@ -292,18 +307,18 @@ fn summary(app: &mut VectorcraftApp, file: &Value, units: vectorcraft_doc::Unit)
     line(app.session.execute("file.place.info", &p).map_err(|e| e.to_string()), units)
 }
 
-/// One line for the Place dialog from `file.place.info`'s reply `i` ("300 × 150 px, 300 ppi, RGB
-/// (1 in × 0.5 in)"), or why the file can't be placed.
+/// One line for the Place dialog from `file.place.info`'s reply `i` ("300 x 150 px, 300 ppi, RGB
+/// (1 in x 0.5 in)"), or why the file can't be placed.
 fn line(i: Result<Value, String>, units: vectorcraft_doc::Unit) -> String {
     let i = match i {
         Ok(i) => i,
         Err(e) => return e,
     };
-    let size = format!("{} × {}", units.format(i["width"].as_f64().unwrap_or(0.0)), units.format(i["height"].as_f64().unwrap_or(0.0)));
+    let size = format!("{} x {}", units.format(i["width"].as_f64().unwrap_or(0.0)), units.format(i["height"].as_f64().unwrap_or(0.0)));
     match (i["pixelWidth"].as_u64(), i["pixelHeight"].as_u64()) {
         (Some(w), Some(h)) => {
             let ppi = i["ppi"][0].as_f64().unwrap_or(72.0);
-            format!("{w} × {h} px, {} ppi, {} ({size})", fmt_ppi(ppi), i["colorMode"].as_str().unwrap_or("RGB"))
+            format!("{w} x {h} px, {} ppi, {} ({size})", fmt_ppi(ppi), i["colorMode"].as_str().unwrap_or("RGB"))
         }
         _ => format!("{} ({size})", i["format"].as_str().unwrap_or_default().to_uppercase()),
     }
@@ -332,6 +347,9 @@ pub fn confirm(app: &mut VectorcraftApp, d: &crate::state::Dialog) -> Result<Val
             let mut p = one.clone();
             p["link"] = json!(link);
             p["template"] = json!(template);
+            p["fit"] = json!(d.bool("fit") && !d.bool("replace") && !template);
+            p["clip"] = json!(d.bool("clip") && !d.bool("replace") && !template);
+            p["findPeople"] = json!(d.bool("findPeople") && !template);
             if d.bool("replace") && d.bool("__replace") {
                 p["replace"] = json!(true);
             }
@@ -340,7 +358,11 @@ pub fn confirm(app: &mut VectorcraftApp, d: &crate::state::Dialog) -> Result<Val
         many => {
             let paths: Vec<&Value> = many.iter().filter_map(|s| s.get("path")).collect();
             let files: Vec<&Value> = many.iter().filter(|s| s.get("path").is_none()).collect();
-            queue_files(app, &json!({ "paths": paths, "files": files, "link": link, "template": template }), Read::ForUser { dropped: false })
+            queue_files(
+                app,
+                &json!({ "paths": paths, "files": files, "link": link, "template": template, "findPeople":d.bool("findPeople")&&!template }),
+                Read::ForUser { dropped: false },
+            )
         }
     };
     app.place.picked.clear();
@@ -357,6 +379,10 @@ pub fn queue(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> {
 
 fn queue_files(app: &mut VectorcraftApp, p: &Value, read: Read) -> Result<Value, String> {
     let mut p = p.clone();
+    app.place.find_people_cursor = if p["findPeople"].as_bool() == Some(true) { app.session.active().map(|s| s.uid) } else { None };
+    if let Some(map) = p.as_object_mut() {
+        map.remove("findPeople");
+    }
     if p.get("thumbnail").is_none() {
         p["thumbnail"] = json!(THUMB);
     }
@@ -376,6 +402,9 @@ fn queue_files(app: &mut VectorcraftApp, p: &Value, read: Read) -> Result<Value,
 /// read off the UI thread where the files the user places are ([`crate::placing::start`]), else at
 /// once. An error shows in the status bar.
 pub(crate) fn place_from_cursor(app: &mut VectorcraftApp, p: &Value) {
+    let mut params = p.clone();
+    params["findPeople"] = json!(app.place.find_people_cursor.is_some() && app.session.active().map(|s| s.uid) == app.place.find_people_cursor);
+    let p = &params;
     // Read within the automation roots of whoever loaded the cursor, even on a click of the person
     // at the keyboard: an agent's queue reaches no file it wasn't given.
     let roots = app.session.place_queue_roots();
@@ -444,7 +473,7 @@ impl VectorcraftApp {
     /// onto the canvas of the open document (Shift embeds it), else opened. Where the platform
     /// doesn't say (`None`: desktop drags carry no position), a document opens as a tab of its
     /// own and a picture or text is placed in the middle of the view. A library, a presets file, a
-    /// plug-in, a shortcut set or a script opens wherever it is dropped, as File → Open opens it
+    /// plug-in, a shortcut set or a script opens wherever it is dropped, as File  Open opens it
     /// ([`io::opens_as`]).
     pub fn drop_target(&self, name: &str, pos: Option<egui::Pos2>, shift: bool) -> DropTarget {
         let (Some(rect), Some(st), Some(v)) = (self.canvas_rect, self.session.active(), self.view()) else { return DropTarget::Open };
@@ -604,12 +633,12 @@ pub fn control_bar_details(app: &mut VectorcraftApp, ui: &mut egui::Ui) -> bool 
     true
 }
 
-/// The menu of the Control bar's file name for image `id`: Replace… (another file takes the
+/// The menu of the Control bar's file name for image `id`: Replace. (another file takes the
 /// image's place with its own aspect ratio; an embedded image becomes linked), Go To Link, Edit
-/// Original, Update Link and Placement Options….
+/// Original, Update Link and Placement Options..
 fn link_menu(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: u64, linked: bool) {
     ui.set_min_width(200.0);
-    if widgets::menu_item(ui, tl!("Replace…"), app.services.pick_open.is_some(), false) {
+    if widgets::menu_item(ui, tl!("Replace."), app.services.pick_open.is_some(), false) {
         crate::panels::links::replace(app, vec![id]);
     }
     if widgets::menu_item(ui, tl!("Go To Link"), true, false) {
@@ -625,12 +654,12 @@ fn link_menu(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: u64, linked: bool)
         };
         app.status(msg);
     }
-    if widgets::menu_item(ui, tl!("Placement Options…"), true, false) {
+    if widgets::menu_item(ui, tl!("Placement Options."), true, false) {
         crate::menus::invoke(app, "ui.placementOptionsDialog", json!({ "ids": [id] }));
     }
 }
 
-/// Embed (and Edit Original) for linked image `id`, Unembed… for an embedded one named `name`
+/// Embed (and Edit Original) for linked image `id`, Unembed. for an embedded one named `name`
 /// (Control bar, Properties). The buttons are `width` wide, or fit their labels.
 pub fn link_buttons(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: u64, linked: bool, name: &str, width: Option<f32>) {
     let w = |fit: f32| width.unwrap_or(fit);
@@ -641,7 +670,7 @@ pub fn link_buttons(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: u64, linked
         if widgets::flat_button(ui, tl!("Edit Original"), w(92.0)).clicked() {
             crate::menus::invoke(app, "links.editOriginal", json!({ "id": id }));
         }
-    } else if widgets::flat_button(ui, tl!("Unembed…"), w(80.0)).clicked() {
+    } else if widgets::flat_button(ui, tl!("Unembed."), w(80.0)).clicked() {
         crate::panels::links::unembed(app, id, name);
     }
 }

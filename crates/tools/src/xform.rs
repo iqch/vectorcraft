@@ -19,7 +19,7 @@ use vectorcraft_geom::{BezPath, Point, Rect, Shape};
 use crate::{Overlay, Tool};
 
 pub use artboard::ArtboardTool;
-pub use eyedropper::EyedropperTool;
+pub use eyedropper::{EyedropperTool, paint_color_at};
 pub use free::{DistortMode, FreeTransformTool};
 pub use gradient::GradientTool;
 pub(crate) use measure::end_point as measure_end_point;

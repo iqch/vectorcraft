@@ -1,5 +1,11 @@
 # Architecture
 
+> **2026-11-02 Area input/placement revision:** First-selection bases convert single closed Bezier contours to joined NURBS; image bases use transformed pixel bounds. Each face records raster-key → frozen fit/user transform, copied during subdivision. Raster pixel replacement migrates the active fit to the new content key. [Usage and focused manual checks](nurbs-areas.md). Build/runtime validation pending owner execution.
+
+> **2026-11-02 Areas material revision:** Raster materials retain ordinary `paint` and an `enabled` flag; defaults preserve legacy file loading. Disabling generates ordinary painted faces while retaining image placement. Explicit removal keeps the paint. [Details](nurbs-areas.md); focused regression supplied for manual execution.
+
+> **2026-11-02 update:** Remove Background runs `ort` in a separate Rust process, with its own Cargo lockfile and dynamic runtime. The UI exchanges files and applies results through `image.replaceBytes` in one command batch; area raster materials are preserved. [Protocol and build](remove-background.md). Runtime validation pending the owner's build.
+
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-10-13 · **Change:** minor (shared PDF reader and writer; app output policy and editable-import adapter retained; verified PngSuite downloads, #1729; synthetic control-input budgets, #1709; desktop printing uses craft-print) · **Target:** Adobe Illustrator 2026 (30.x)
 
 How VectorCraft is built today. The design rationale lives in the local, gitignored `plan/architecture.md`;
@@ -95,3 +101,15 @@ saves copies in the background. See [development.md](development.md#robustness-v
 | 2026-10-12 | minor | Desktop PDF spooler shared through craft-print; exact physical sizes, composed copies and Windows 7 fallback retained. Scores and remaining gaps unchanged. |
 | 2026-10-10 | minor | Added the `three-d` crate |
 | 2026-10-10 | major | First version, from the workspace, the layering table and the existing docs |
+
+
+## Embedded Python desktop extension — 2026-10-29
+
+The optional python feature lives at L6 in ui-egui; the desktop app forwards it. CPython 3.14 is linked through PyO3. WebAssembly excludes the interpreter even when that feature is enabled. Python receives detached document summaries and registers session menu callbacks. Startup waits for the completed UI setup and initial document loads. Qt is optional and processed on the host UI thread. No Python dependency reaches the engine or document crates. Deployment and API: [python.md](python.md).
+
+2026-10-30 custom extension: engine commands own exact-size region rendering, raster replacement and persistent JSON metadata. Python lends the owned Session during host callbacks without raw pointers; Qt handlers use qt_callback. TCP lifecycle is injected through Services.
+
+2026-10-30 custom Hydra extension: typed USD settings and a cache signature live in image attributes at the engine layer; egui owns cancellable background job orchestration, while a separate C++ UsdImagingGLEngine process returns straight RGBA8. Host Python and document schema stay independent of the USD SDK. See hydra.md.
+
+
+2026-10-30 Hydra live follow-up verified: persistent native USD stage and renderer, camera/session visibility updates, coalesced live rendering <=4Hz, View tab with numeric camera column left / pitch-roll-FOV sliders right / yaw-zoom-camera path below, Scene and Renderer tab with grouped rows, frame slider, virtualized checkbox tree, Hydra draw modes/complexity/purposes/culling/materials/lights and discovered delegate settings. Native persistence/camera/poles/masks/reload tests passed; focused engine tests3/3 and28-crate layering passed. Actual mouse drag triggered3 renders before release; actual checkbox produced fully transparent output then restored the branch. Both tabs inspected as PNGs. Optimized four-job/ThinLTO build vectorcraft_20261030_1617.exe, normal exit0. No parity score or estimate changed; no full Clippy/CI/wasm claim. Details: docs/hydra.md.

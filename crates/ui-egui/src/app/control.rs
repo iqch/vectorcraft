@@ -7,8 +7,12 @@ use crate::control;
 impl VectorcraftApp {
     pub(crate) fn drain_control(&mut self, ctx: &egui::Context) {
         let Some(rx) = self.control_rx.take() else { return };
+        let generation = self.automation_rt.generation;
         let mut handled = 0;
         while handled < control::MAX_CONTROL_REQUESTS_PER_FRAME {
+            if generation != self.automation_rt.generation {
+                break;
+            }
             let Ok(req) = rx.try_recv() else { break };
             // Its caller stopped waiting (the app was busy or its window not drawn for too long)
             // and was told it won't run: an edit applied now would come from nowhere (#1725).
@@ -94,7 +98,9 @@ impl VectorcraftApp {
             // Leave later requests on the channel and schedule another frame to serve them.
             ctx.request_repaint();
         }
-        self.control_rx = Some(rx);
+        if generation == self.automation_rt.generation {
+            self.control_rx = Some(rx);
+        }
     }
 
     /// The active document's identity: its process-unique uid and revision. A capture records it

@@ -1,6 +1,6 @@
 //! The Tools panel. Default: Illustrator 2026's categorized single-column toolbar (Select, Shapes,
-//! Draw, Modify, Type, Navigate, Color). Window → Toolbars → Advanced shows every tool group; the
-//! double arrow at the top (or Window → Toolbars → Double Column, `window.toolbarColumns`) lays the
+//! Draw, Modify, Type, Navigate, Color). Window  Toolbars  Advanced shows every tool group; the
+//! double arrow at the top (or Window  Toolbars  Double Column, `window.toolbarColumns`) lays the
 //! tools out in one or two columns.
 //! Bottom: fill/stroke proxy, colour/gradient/none, drawing modes, screen mode, Edit Toolbar (its
 //! All Tools drawer and the toolbar edits it makes: `edit_toolbar`).
@@ -21,7 +21,7 @@ const WIDTH: f32 = 48.0;
 const LONG_PRESS: f64 = 0.35;
 /// Width of the grab bar down a flyout's right side: dragging it tears the flyout off.
 const BAR: f32 = 10.0;
-/// Height of the × at the top of a floating flyout's bar.
+/// Height of the x at the top of a floating flyout's bar.
 const CLOSE: f32 = 14.0;
 /// Points the pointer travels on a flyout's bar before the flyout tears off.
 const TEAR: f32 = 3.0;
@@ -50,13 +50,15 @@ pub const BASIC: &[(&str, &[&[&str]])] = &[
             &["paintbrush", "blobBrush"],
             &["pen", "addAnchor", "deleteAnchor", "anchorPoint"],
             &["curvature"],
+            &["nurbsCreate"],
+            &["nurbs"],
         ],
     ),
     (
         "Modify",
         &[
             &["width", "warp", "twirl", "pucker", "bloat", "scallop", "crystallize", "wrinkle"],
-            &["rotate", "reflect", "scale", "shear", "reshape", "freeTransform", "puppetWarp"],
+            &["rotate", "reflect", "scale", "shear", "reshape", "freeTransform", "puppetWarp", "poseEdit"],
             &["shapeBuilder", "livePaintBucket", "livePaintSelection", "blend"],
             &["dimension"],
         ],
@@ -67,6 +69,13 @@ pub const BASIC: &[(&str, &[&[&str]])] = &[
 ];
 
 pub(crate) fn tip(t: &ToolInfo) -> String {
+    if t.id == "nurbsCreate" {
+        return "Create NURBS: click to add vertices; Enter: finish and edit; C: close periodically and edit; Esc: finish and edit".into();
+    }
+    if t.id == "nurbs" {
+        return "Edit NURBS: click a curve to select; drag controls; Alt-drag or [ ] for weight; Ctrl-click to insert; Shift-click / K: corner; C: periodic; Window > NURBS for pasted curves; Esc to cancel"
+            .into();
+    }
     match crate::shortcut_editor::tool_shortcut(t.id) {
         Some(s) => format!("{} ({})", tl!(t.label), crate::shortcut_editor::as_typed(s)),
         None => tl!(t.label).to_string(),
@@ -133,12 +142,14 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     // layers in one frame).
     floating(app, ui.ctx(), false);
     crate::dialogs::dimension::floating(app, ui.ctx());
+    puppet_warp_panel(app, ui.ctx());
+    crate::pose::floating(app, ui.ctx());
     crate::custom_toolbars::show(app, ui.ctx());
     flyout(app, ui.ctx());
     crate::edit_toolbar::drawer(app, ui.ctx());
 }
 
-/// The toolbars made with New Toolbar while the Tools panel is hidden (Window › Tools off): their
+/// The toolbars made with New Toolbar while the Tools panel is hidden (Window > Tools off): their
 /// flyouts and the groups torn off them, and the All Tools drawer beside the one it edits.
 pub fn show_custom(app: &mut VectorcraftApp, ctx: &egui::Context) {
     floating(app, ctx, true);
@@ -160,7 +171,7 @@ fn body(app: &mut VectorcraftApp, ui: &mut Ui, cols: usize, floating: Option<egu
     let bounds = ui.max_rect();
     let editing = app.ui.tools_drawer && app.ui.drawer_toolbar.is_none();
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    // Title bar with » and a grip strip: a drag on either floats the panel or moves it.
+    // Title bar with � and a grip strip: a drag on either floats the panel or moves it.
     let (hdr, hresp) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::click_and_drag());
     ui.painter().rect_filled(hdr, 0.0, t.tab_strip);
     icons::paint(
@@ -207,7 +218,7 @@ fn body(app: &mut VectorcraftApp, ui: &mut Ui, cols: usize, floating: Option<egu
         let mut i = 0;
         while i < all.len() {
             if all[i].0.is_some() && !labels {
-                // User Interface › Show Tool Group Labels off: the tools run on from group to group,
+                // User Interface > Show Tool Group Labels off: the tools run on from group to group,
                 // in one column or two (as the reference's Basic toolbar in two), with nothing
                 // between the groups.
             } else if let Some(cat) = all[i].0 {
@@ -227,8 +238,8 @@ fn body(app: &mut VectorcraftApp, ui: &mut Ui, cols: usize, floating: Option<egu
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 // Centred on the panel's inside (`bounds`: within its border and, docked, the
-                // separator line egui reserves on its right), not on `WIDTH`, which sat them 2½ pt
-                // right of centre docked; nor on this row, which the scroll area starts ½ pt in.
+                // separator line egui reserves on its right), not on `WIDTH`, which sat them 2� pt
+                // right of centre docked; nor on this row, which the scroll area starts � pt in.
                 ui.add_space((bounds.center().x - cols as f32 * 18.0 - ui.cursor().min.x).max(0.0));
                 for &k in &row {
                     let slot = &all[k].1;
@@ -301,7 +312,7 @@ fn body(app: &mut VectorcraftApp, ui: &mut Ui, cols: usize, floating: Option<egu
         ui.add_space(8.0);
         bottom_controls(app, ui, &t, cols);
     });
-    // While the drawer edits this toolbar (also from the ••• click just made), it opens beside it; a
+    // While the drawer edits this toolbar (also from the  click just made), it opens beside it; a
     // click in it leaves the drawer open.
     if app.ui.tools_drawer && app.ui.drawer_toolbar.is_none() {
         ui.data_mut(|d| d.insert_temp(crate::edit_toolbar::toolbar_id(), bounds));
@@ -347,7 +358,7 @@ pub(crate) fn flyout_press(ui: &Ui, resp: &egui::Response, rect: egui::Rect) -> 
 /// Options dialog, the Blend tool's Blend
 /// Options; the Print Tiling tool's resets the print tiling. As in the reference app, the Hand
 /// tool's fits the artboard in the window, the Zoom tool's shows it at 100%, the Rotate, Scale,
-/// Reflect and Shear tools' are their Object › Transform dialogs, the selection tools' are the
+/// Reflect and Shear tools' are their Object > Transform dialogs, the selection tools' are the
 /// Move dialog, and the Pencil, Paintbrush, Smooth, Blob Brush, Eraser, Shape Builder and Objects
 /// on Path tools' are their Tool Options, as are the Line Segment, Arc, Rectangular Grid and Polar Grid tools'
 /// ([`crate::dialogs::shapes::open_options`]). The Type on a Path and Vertical Type on a Path
@@ -405,7 +416,7 @@ pub fn open_options(app: &mut VectorcraftApp, tool: &str) -> Result<serde_json::
         // The graph tools: Graph Type for the selected graph.
         _ if vectorcraft_tools::extra::is_graph_tool(tool) => crate::menus::graph_dialog(app, "graph.setType"),
         // The Type on a Path tools: Type on a Path Options for the selected type on a path, as
-        // Type › Type on a Path › Type on a Path Options… opens it.
+        // Type > Type on a Path > Type on a Path Options. opens it.
         "typeOnPath" | "verticalTypeOnPath" => {
             let id = "type.pathOptions";
             if let Some(c) = vectorcraft_engine::find_command(id) {
@@ -583,7 +594,7 @@ const FLOAT_AT: [f32; 2] = [90.0, 100.0];
 
 /// Float the toolbar group (of the current layout) holding `tool` as a strip of tool buttons, put
 /// it back in the toolbar, or toggle (`floating` omitted), as a flyout's tear-off bar and the
-/// strip's × do (`window.floatTools`; `toolbar`: the group of the toolbar made with New Toolbar
+/// strip's x do (`window.floatTools`; `toolbar`: the group of the toolbar made with New Toolbar
 /// called that). Returns the new state.
 pub fn float_group(app: &mut VectorcraftApp, tool: &str, floating: Option<bool>, toolbar: Option<&str>) -> Result<bool, String> {
     let groups: Vec<Vec<&'static str>> = match toolbar {
@@ -669,12 +680,12 @@ struct FlyoutInput {
     chosen: Option<&'static str>,
     /// The grab bar's response (its drag tears off or moves the flyout).
     bar: Option<egui::Response>,
-    /// A floating flyout's × was clicked.
+    /// A floating flyout's x was clicked.
     close: bool,
 }
 
 /// A flyout's tool rows (a floating flyout's strip of tool buttons) with the grab bar down their
-/// right side; a floating flyout's bar has a × at its top. The bar's id is the group's, so a drag
+/// right side; a floating flyout's bar has a x at its top. The bar's id is the group's, so a drag
 /// that tears a flyout off carries on moving the floating flyout it becomes (`toolbar`: the toolbar
 /// made with New Toolbar the group is in, none for the Tools panel's).
 fn flyout_body(ui: &mut Ui, t: &Tokens, active: &str, tools: &[String], floating: bool, toolbar: Option<&str>) -> FlyoutInput {
@@ -878,7 +889,7 @@ pub(crate) fn flyout_toolbar_id() -> egui::Id {
     egui::Id::unique("flyout-toolbar")
 }
 
-/// The flyouts torn off the toolbar, each floating where its bar was dragged; its × puts it back.
+/// The flyouts torn off the toolbar, each floating where its bar was dragged; its x puts it back.
 /// `custom_only`: the Tools panel is hidden, and only those torn off toolbars made with New Toolbar
 /// show.
 fn floating(app: &mut VectorcraftApp, ctx: &egui::Context, custom_only: bool) {
@@ -962,6 +973,79 @@ fn puppet_warp_options(app: &mut VectorcraftApp, ui: &mut Ui) {
         app.run("tool.setOption", json!({ "key": "selectAllPins", "value": true })).ok();
     }
     ui.separator();
+}
+
+/// One floating panel for all Puppet Warp methods, shown only while that tool is active.
+fn puppet_warp_panel(app: &mut VectorcraftApp, ctx: &egui::Context) {
+    use vectorcraft_tools::distort::puppet_solver::Method;
+    if app.session.tool_id() != "puppetWarp" || app.ui.dialog.is_some() {
+        return;
+    }
+    let Some(state) = app.session.active() else { return };
+    let mut method = state.puppet_method;
+    let original = method;
+    let enabled = state.interaction.is_none();
+    let has_art = !state.selection.objects.is_empty();
+    let selected_ids = json!(state.selection.objects.iter().map(|id| id.0).collect::<Vec<_>>());
+    let detail_id = egui::Id::unique(("puppet-mesh-detail", state.uid));
+    let opts = app.session.tool_options();
+    let original_resolution = opts["resolution"].as_u64().unwrap_or(20) as usize;
+    let mut resolution = ctx.data_mut(|d| d.get_temp::<usize>(detail_id)).unwrap_or(original_resolution);
+    let mut apply_resolution = false;
+    let mut reset = false;
+    egui::Window::new(tl!("Puppet Warp"))
+        .id(egui::Id::unique("puppet-warp-options"))
+        .default_pos(egui::pos2(90.0, 120.0))
+        .resizable(false)
+        .collapsible(false)
+        .show(ctx, |ui| {
+            ui.add_enabled_ui(enabled, |ui| {
+                ui.horizontal(|ui| {
+                    let label = ui.label(tl!("Method:"));
+                    craft_ui::ComboBox::from_id_salt("puppet-warp-method")
+                        .selected_text(method.name())
+                        .show_ui(ui, |ui| {
+                            for candidate in Method::ALL {
+                                ui.selectable_value(&mut method, candidate, candidate.name());
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id);
+                });
+                let response = ui.add(egui::Slider::new(&mut resolution, 8..=48).text(tl!("Mesh detail")));
+                if response.changed() {
+                    ctx.data_mut(|d| d.insert_temp(detail_id, resolution));
+                }
+                // Rebuild only after release, rather than factorizing while scrubbing.
+                apply_resolution = response.drag_stopped() || response.clicked() || (response.changed() && !response.is_pointer_button_down_on());
+                reset = ui
+                    .add_enabled(has_art, egui::Button::new(tl!("Reset")))
+                    .on_hover_text(tl!("Restore selected pins to the rest mesh; with no pins selected, restore the original artwork"))
+                    .clicked();
+            });
+        });
+    if method != original {
+        app.run("object.puppetWarp.method", json!({"method":method.name()})).ok();
+    }
+    if apply_resolution {
+        ctx.data_mut(|d| d.remove::<usize>(detail_id));
+        if resolution != original_resolution {
+            // Query and apply the same rest mesh so the overlay and artwork agree.
+            if has_art {
+                if let Ok(params) = app.run("object.puppetWarp.pins", json!({"resolution":resolution,"expand":opts["expand"]})) {
+                    if app.run("object.puppetWarp", params).is_ok() {
+                        app.run("tool.setOption", json!({"key":"resolution","value":resolution})).ok();
+                    }
+                }
+            } else {
+                app.run("tool.setOption", json!({"key":"resolution","value":resolution})).ok();
+            }
+        }
+    }
+    if reset {
+        let selected = if opts["ids"] == selected_ids { opts["selected"].clone() } else { json!([]) };
+        app.run("object.puppetWarp.reset", json!({"indices":selected,"expand":opts["expand"],"resolution":opts["resolution"]})).ok();
+    }
 }
 
 #[cfg(test)]

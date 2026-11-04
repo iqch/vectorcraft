@@ -1,0 +1,11 @@
+{
+	"remove background":
+	[
+		{"name":"BRIA RMBG 2.0","model":"rmbg2.onnx","rank":"heavy","cap":3},
+		{"name":"BRIA RMBG 2.0 i8","model":"rmbg2_int8.onnx","rank":"heavy","cap":2},
+		{"name":"BiRefNet Lite","model":"BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx","rank":"medium","cap":1},
+		{"name":"IS-Net","model":"isnet-general-use.onnx","rank":"fast","cap":0},
+		{"name":"U²-NetP","model":"u2netp.onnx","rank":"fast","cap":0},
+	],
+	"openpose":"openpose"
+}

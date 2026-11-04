@@ -303,6 +303,8 @@ Generated-in-code art is original and has no file to list. This covers the defau
 | `assets/icons/sparkles.svg` | Lucide Icons and Contributors | https://lucide.dev (lucide-static v1.49.0; header kept in file) | ISC (`assets/icons/LICENSE-lucide.txt`) |  |
 | `assets/icons/spline-pointer.svg` | Lucide Icons and Contributors | https://lucide.dev (lucide-static v1.49.0; header kept in file) | ISC (`assets/icons/LICENSE-lucide.txt`) |  |
 | `assets/icons/spline.svg` | Lucide Icons and Contributors | https://lucide.dev (lucide-static v1.49.0; header kept in file) | ISC (`assets/icons/LICENSE-lucide.txt`) |  |
+| `assets/icons/nurbs.svg` | VectorCraft contributors; Lucide Icons and Contributors | User-supplied adaptation of the bundled spline geometry | ISC for Lucide geometry (`assets/icons/LICENSE-lucide.txt`); project modifications MIT OR Apache-2.0 | NURBS creation; theme-coloured strokes |
+| `assets/icons/nurbs-edit.svg` | VectorCraft contributors; Lucide Icons and Contributors | User-supplied adaptation of the bundled spline/pointer geometry | ISC for Lucide geometry (`assets/icons/LICENSE-lucide.txt`); project modifications MIT OR Apache-2.0 | NURBS editing; theme-coloured strokes |
 | `assets/icons/spray-can.svg` | Lucide Icons and Contributors | https://lucide.dev (lucide-static v1.49.0; header kept in file) | ISC (`assets/icons/LICENSE-lucide.txt`) |  |
 | `assets/icons/square-dashed.svg` | Lucide Icons and Contributors | https://lucide.dev (lucide-static v1.49.0; header kept in file) | ISC (`assets/icons/LICENSE-lucide.txt`) |  |
 | `assets/icons/square.svg` | Lucide Icons and Contributors | https://lucide.dev (lucide-static v1.49.0; header kept in file) | ISC; derived from Feather, also MIT (`assets/icons/LICENSE-lucide.txt`) |  |

@@ -275,6 +275,27 @@ impl Document {
     /// Deep-clone `node` with fresh ids for it and all descendants, its images' own pixels taken
     /// in ([`Self::adopt_pixels`]).
     pub fn reid(&mut self, node: &Node) -> Node {
+        let mut has_areas = false;
+        let mut result = self.reid_inner(node, &mut has_areas);
+        if !has_areas {
+            return result;
+        }
+        let mut ids = std::collections::HashMap::new();
+        let mut stack = vec![(node, &result)];
+        while let Some((old, new)) = stack.pop() {
+            ids.insert(old.id, new.id);
+            if let (Some(a), Some(b)) = (old.children(), new.children()) {
+                stack.extend(a.iter().zip(b.iter()).map(|(a, b)| (&**a, &**b)));
+            }
+        }
+        if has_areas {
+            rename_area_links(&mut result, &ids);
+        }
+        result
+    }
+
+    fn reid_inner(&mut self, node: &Node, has_areas: &mut bool) -> Node {
+        *has_areas |= node.extras().nurbs_areas.is_some() || node.extras().sdf_meta.is_some();
         let mut n = node.clone();
         n.id = self.alloc_id();
         if let NodeKind::Image(im) = &mut n.kind {
@@ -299,7 +320,7 @@ impl Document {
         let mut renamed = std::collections::HashMap::new();
         if let Some(ch) = n.children_mut() {
             let old: Vec<Arc<Node>> = std::mem::take(ch);
-            *ch = old.iter().map(|c| Arc::new(self.reid(c))).collect();
+            *ch = old.iter().map(|c| Arc::new(self.reid_inner(c, has_areas))).collect();
             renamed.extend(old.iter().zip(ch.iter()).map(|(o, c)| (o.id, c.id)));
         }
         // An Objects on Path group names its path and its objects by id: the copy names the copies.
@@ -309,5 +330,23 @@ impl Document {
             on_path.rename(&renamed);
         }
         n
+    }
+}
+
+fn rename_area_links(node: &mut Node, ids: &std::collections::HashMap<NodeId, NodeId>) {
+    if let Some(extras) = node.extras_if_any()
+        && let Some(meta) = &mut extras.sdf_meta
+    {
+        meta.rename(ids);
+    }
+    if let Some(extras) = node.extras_if_any()
+        && let Some(areas) = &mut extras.nurbs_areas
+    {
+        areas.rename(ids);
+    }
+    if let Some(children) = node.children_mut() {
+        for child in children {
+            rename_area_links(Arc::make_mut(child), ids);
+        }
     }
 }

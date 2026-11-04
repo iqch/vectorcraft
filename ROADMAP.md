@@ -258,3 +258,27 @@ The full earlier record of what landed is kept in [docs/roadmap.md](docs/roadmap
 | 2026-10-10 | major | Re-measured against Illustrator 2026 (30.x) from code counts, 71 open issues and public docs; stage set to alpha; moved the parity estimate, honest assessment and "Shipped so far" to `docs/target-app-parity.md`, the gap list to `docs/gaps.md`, milestones to `docs/roadmap.md`, the `.ai` scope to `docs/file-format-parity.md` |
 | 2026-10-05 | major | Honest assessment by dimension and the prioritized gap list |
 | 2026-10-02 | major | First 22-area weighted parity estimate |
+
+
+## Embedded Python preview — 2026-10-29
+
+Optional desktop feature python: in-process CPython 3.14, ordered userSetup.py startup, decorated callback menus and read-only object dictionaries. Native QMenu/QAction integration uses PySide6 and the UI event pump. Windows startup order, menu callbacks, object queries, Qt timers/actions and graceful shutdown were verified on the compiled preview; target-app parity scores are unchanged. See [Python host](docs/python.md).
+
+Custom extension (2026-10-30): quiet update indication, live loopback automation status/control, synchronous Python raster/metadata exchange and script checkpoints; validation tracked in plan/automation-extension.md. No parity scores changed.
+
+2026-10-30 custom extension: native Windows USD/Hydra image object, camera/free-view/frame/delegate controls, reload/cancel, RGBA compositing and persistent cache. Native Storm integration, save/reopen, stale/cancel handling and focused engine tests verified; no parity score/estimate changed. See docs/hydra.md.
+
+
+2026-10-30 Hydra live follow-up verified: persistent native USD stage and renderer, camera/session visibility updates, coalesced live rendering <=4Hz, View tab with numeric camera column left / pitch-roll-FOV sliders right / yaw-zoom-camera path below, Scene and Renderer tab with grouped rows, frame slider, virtualized checkbox tree, Hydra draw modes/complexity/purposes/culling/materials/lights and discovered delegate settings. Native persistence/camera/poles/masks/reload tests passed; focused engine tests3/3 and28-crate layering passed. Actual mouse drag triggered3 renders before release; actual checkbox produced fully transparent output then restored the branch. Both tabs inspected as PNGs. Optimized four-job/ThinLTO build vectorcraft_20261030_1617.exe, normal exit0. No parity score or estimate changed; no full Clippy/CI/wasm claim. Details: docs/hydra.md.
+
+
+## NURBS areas extension — 2026-10-30
+
+Extension status updated 2026-10-30 (minor): native NURBS contours partition a closed base into individually filled areas. Standard paint, embedded raster clipping, eyedropper copy/link and make-unique retain editable sources. Custom extension; target-app scores, hours and milestone estimates are unchanged. Scope and limits: [NURBS areas](docs/nurbs-areas.md).
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-10-30 | minor | Add NURBS Areas extension; scores and estimates unchanged. |
+
+
+<!-- 2026-11-04: upstream 0.21 conflict metadata retained; local conflict-side notes preserved in docs/local-018-merge-history/ROADMAP.md.md. Combined release validation pending. -->

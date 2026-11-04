@@ -1,4 +1,4 @@
-//! File → Place: another file's art into the active document as one undo step that never touches
+//! File  Place: another file's art into the active document as one undo step that never touches
 //! the clipboard.
 //!
 //! - A raster image becomes one image at 100% of its physical size: its pixels at the resolution
@@ -63,10 +63,10 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "file.place",
-            "Place…",
+            "Place.",
             ["File"],
             Some("Cmd+Shift+P"),
-            "{path | name | dataBase64 (a file's path, or its name with its bytes), link?: true (a raster image keeps its file's path; a VectorCraft document at path becomes one locked placed document showing artboard `page`, linked to the file and read again when it changes (links.update; saving it in this app updates it at once), drawn as vectors in every output; so does a PDF/.ai page at path, showing its `crop` box, unless password or textAs: \"outlines\" is given; false: an editable copy of its art, as from dataBase64; other files are embedded), text?: {characterSet?: \"unicode\" (UTF-8, or UTF-16 with a byte-order mark; other bytes as the platform's 8-bit set) | \"ansi\" (the platform's 8-bit set), platform?: \"windows\" (Windows-1252) | \"mac\" (Mac Roman), removeLineReturns?: false (each block of lines becomes one paragraph; blank lines end paragraphs), removeParagraphReturns?: false (drop blank lines), replaceSpaces?: n (runs of n ≥ 2 spaces become a tab)} (a .txt file, placed as area type filling rect, the replaced object's bounds, or else the artboard less a 36 pt margin), template?: false (onto a new locked template layer below the current layer), replace?: false (swap the one selected object, keeping its stacking place and transform; no at/rect), at?: [x, y] centre (default: the first artboard's centre), rect?: [x, y, width, height] fit inside; aspect kept (wins over at), page?: 1 (PDF/.ai page, or a native document's artboard), crop?: \"crop\" (clipped to that page or artboard, default; an SVG, only when given: framed and clipped by its viewBox, else by its art's bounds) | \"bounding\" (the bounds of the art that shows, with its strokes and effects, as an export measures them: hidden objects and guides left out) | \"art\" | \"trim\" | \"bleed\" | \"media\" (a PDF page's boxes), password? (an encrypted PDF), dxf?: {…the DXF options of document.open} (a .dxf drawing: fit fills the artboard under at, else the first; fitted or uncentred art lands with its drawing's artboard on that artboard, else it is centred on at)} → {ids, name, format, linked, width, height, warnings}. Raster images come in at 100% of their physical size (the file's ppi, else 72); SVG, DXF, PDF/.ai, EMF/WMF (clipped to the picture's frame), EPS (clipped to its bounding box; as document.open reads it), a .ai saved without PDF compatibility (from its editing data, as document.open reads it: the art of the layers that show on artboard `page`, clipped to that artboard unless crop is \"bounding\") and native documents as one group, with the images, symbols, patterns and swatches they use. One undo step; selects what it placed (unless on a template layer); never touches the clipboard. A PNG, JPEG, GIF or WebP image whose pixels can't be read (a file cut short) is an error, and nothing is placed",
+            "{path | name | dataBase64 (a file's path, or its name with its bytes), link?: true (a raster image keeps its file's path; a VectorCraft document at path becomes one locked placed document showing artboard `page`, linked to the file and read again when it changes (links.update; saving it in this app updates it at once), drawn as vectors in every output; so does a PDF/.ai page at path, showing its `crop` box, unless password or textAs: \"outlines\" is given; false: an editable copy of its art, as from dataBase64; other files are embedded), text?: {characterSet?: \"unicode\" (UTF-8, or UTF-16 with a byte-order mark; other bytes as the platform's 8-bit set) | \"ansi\" (the platform's 8-bit set), platform?: \"windows\" (Windows-1252) | \"mac\" (Mac Roman), removeLineReturns?: false (each block of lines becomes one paragraph; blank lines end paragraphs), removeParagraphReturns?: false (drop blank lines), replaceSpaces?: n (runs of n � 2 spaces become a tab)} (a .txt file, placed as area type filling rect, the replaced object's bounds, or else the artboard less a 36 pt margin), fit?: false (raster: fit width to first selected object or page, preserve aspect and centre), clip?: false (raster: first selected object becomes clipping mask; combines with fit), template?: false (onto a new locked template layer below the current layer), replace?: false (swap the one selected object, keeping its stacking place and transform; no at/rect), at?: [x, y] centre (default: the first artboard's centre), rect?: [x, y, width, height] fit inside; aspect kept (wins over at), page?: 1 (PDF/.ai page, or a native document's artboard), crop?: \"crop\" (clipped to that page or artboard, default; an SVG, only when given: framed and clipped by its viewBox, else by its art's bounds) | \"bounding\" (the bounds of the art that shows, with its strokes and effects, as an export measures them: hidden objects and guides left out) | \"art\" | \"trim\" | \"bleed\" | \"media\" (a PDF page's boxes), password? (an encrypted PDF), dxf?: {.the DXF options of document.open} (a .dxf drawing: fit fills the artboard under at, else the first; fitted or uncentred art lands with its drawing's artboard on that artboard, else it is centred on at)}  {ids, name, format, linked, width, height, warnings}. Raster images come in at 100% of their physical size (the file's ppi, else 72); SVG, DXF, PDF/.ai, EMF/WMF (clipped to the picture's frame), EPS (clipped to its bounding box; as document.open reads it), a .ai saved without PDF compatibility (from its editing data, as document.open reads it: the art of the layers that show on artboard `page`, clipped to that artboard unless crop is \"bounding\") and native documents as one group, with the images, symbols, patterns and swatches they use. One undo step; selects what it placed (unless on a template layer); never touches the clipboard. A PNG, JPEG, GIF or WebP image whose pixels cannot be read (a file cut short) is an error, and nothing is placed",
             has_doc,
             place
         ),
@@ -75,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Placed File Info",
             [],
             None,
-            "{path | name | dataBase64 (a file's path, or its name with its bytes), page?, crop?, password?, thumbnail?: px, link?: bool, dxf?: {…} (both as file.place)} what file.place would place, without placing it → {name, format, width, height (pt at 100%), pixelWidth?, pixelHeight?, ppi?: [x, y], colorMode?: RGB|Grayscale|CMYK (raster images), warnings, thumbnailBase64?: PNG of at most `thumbnail` (≤ 512) px on its longer side}",
+            "{path | name | dataBase64 (a file's path, or its name with its bytes), page?, crop?, password?, thumbnail?: px, link?: bool, dxf?: {.} (both as file.place)} what file.place would place, without placing it  {name, format, width, height (pt at 100%), pixelWidth?, pixelHeight?, ppi?: [x, y], colorMode?: RGB|Grayscale|CMYK (raster images), warnings, thumbnailBase64?: PNG of at most `thumbnail` (� 512) px on its longer side}",
             always,
             info
         ),
@@ -84,7 +84,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Image Info",
             [],
             None,
-            "{id?} an image object (default: the one selected) → {id, name, linked, link, colorMode: RGB|Grayscale|CMYK, pixelWidth, pixelHeight, ppi: [x, y] at its placed size, width, height}",
+            "{id?} an image object (default: the one selected)  {id, name, linked, link, colorMode: RGB|Grayscale|CMYK, pixelWidth, pixelHeight, ppi: [x, y] at its placed size, width, height}",
             has_doc,
             image_info
         ),
@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Load Place Cursor",
             [],
             None,
-            "{paths?: [path…], files?: [{name, dataBase64}…], link?, template?, page?, crop?, text?, dxf?, thumbnail?: px} load the place cursor (the `place` tool) with up to 100 files (as file.place reads them): a click places the current file at 100% with its top-left corner there, a drag places it at the dragged size (aspect kept), ←/→ and ↑/↓ cycle the files, Esc discards the current one; each placement is a file.place, and the previous tool returns after the last → {count, files: [{name, format, width, height, thumbnailBase64?}], skipped: [{name, error}]}",
+            "{paths?: [path.], files?: [{name, dataBase64}.], link?, template?, page?, crop?, text?, dxf?, thumbnail?: px} load the place cursor (the `place` tool) with up to 100 files (as file.place reads them): a click places the current file at 100% with its top-left corner there, a drag places it at the dragged size (aspect kept), / and / cycle the files, Esc discards the current one; each placement is a file.place, and the previous tool returns after the last  {count, files: [{name, format, width, height, thumbnailBase64?}], skipped: [{name, error}]}",
             has_doc,
             queue
         ),
@@ -249,7 +249,7 @@ fn load(p: &Value, cmd: &str, board: Option<Rect>, link_pdf: bool) -> Result<Loa
             return Err(bad(
                 cmd,
                 format!(
-                    "{name}: only this Affinity file's embedded preview could be read; use File › Open to see it with its warning, or export SVG or PDF from Affinity before placing"
+                    "{name}: only this Affinity file's embedded preview could be read; use File > Open to see it with its warning, or export SVG or PDF from Affinity before placing"
                 ),
             ));
         }
@@ -475,6 +475,7 @@ fn fit(natural: Rect, r: Rect) -> Affine {
 /// on any thread.
 pub struct PlaceJob {
     params: Value,
+    anchor: Option<(NodeId, Node)>,
     old: Option<NodeId>,
     /// The object Replace swaps as it was when Place started.
     replaced: Option<Node>,
@@ -511,8 +512,8 @@ impl PlaceJob {
 
 impl Session {
     /// `file.place`'s checks (with no document open, the error `file.place` gives) of `params`
-    /// against the active document as it is now → what reads the file ([`PlaceJob::read`]; on the
-    /// desktop File › Place does this off the UI thread). Replace swaps the object selected now;
+    /// against the active document as it is now  what reads the file ([`PlaceJob::read`]; on the
+    /// desktop File > Place does this off the UI thread). Replace swaps the object selected now;
     /// the art is placed against the artboard under `at` as it is when [`Session::place_read`]
     /// places it.
     pub fn prepare_place(&self, params: &Value) -> Result<PlaceJob> {
@@ -521,12 +522,20 @@ impl Session {
     }
 
     /// Run `file.place` with the params of `read` as a command (checked and journaled as any
-    /// other) that places the file `read` holds instead of reading it again → `file.place`'s
+    /// other) that places the file `read` holds instead of reading it again  `file.place`'s
     /// reply. The object Replace swaps must still be in the document as it was when Place started;
     /// when the selection changed meanwhile, `select.set` selects that object again first, so a
     /// replay of the journal replaces the same object.
     pub fn place_read(&mut self, read: PlaceRead) -> Result<Value> {
         let params = read.job.params.clone();
+        if let Some((id, original)) = &read.job.anchor {
+            if self.doc()?.doc.node(*id) != Some(original) {
+                return Err(bad(PLACE, "Fit/Clip target changed or disappeared while loading"));
+            }
+            if self.doc()?.selection.objects.first() != Some(id) {
+                self.execute("select.set", &json!({"ids":[id.0]}))?;
+            }
+        }
         if let Some(old) = read.job.old {
             let st = self.doc()?;
             // Deleted, changed, or another object with its id: an undo that removes the object frees
@@ -566,18 +575,34 @@ fn prepare(s: &Session, p: &Value) -> Result<PlaceJob> {
         return Err(bad(PLACE, "at/rect lie outside the canvas"));
     }
     let st = s.doc()?;
+    let anchor = if bool_or(p, "fit", false) || bool_or(p, "clip", false) {
+        if replace || template {
+            return Err(bad(PLACE, "Fit/Clip cannot be combined with Replace/Template"));
+        }
+        st.selection.objects.first().and_then(|id| st.doc.node(*id).map(|n| (*id, n.clone())))
+    } else {
+        None
+    };
+    if bool_or(p, "clip", false)
+        && let Some((id, node)) = &anchor
+    {
+        if !st.doc.is_editable(*id) {
+            return Err(bad(PLACE, "clipping object is locked or hidden"));
+        }
+        super::object::as_clipping_path(&mut node.clone())?;
+    }
     let old = match (replace, &st.selection.objects[..]) {
         (false, _) => None,
         (true, [id]) => Some(*id),
         (true, _) => return Err(bad(PLACE, "replace: select the one object to replace")),
     };
     let replaced = old.and_then(|id| st.doc.node(id)).cloned();
-    Ok(PlaceJob { params: p.clone(), old, replaced, target: board_at(&st.doc, at) })
+    Ok(PlaceJob { params: p.clone(), anchor, old, replaced, target: board_at(&st.doc, at) })
 }
 
 /// Place the file `read` holds in the active document.
 fn apply(s: &mut Session, read: PlaceRead) -> Result<Value> {
-    let PlaceRead { job: PlaceJob { params, old, target: read_for, .. }, mut loaded } = read;
+    let PlaceRead { job: PlaceJob { params, anchor, old, target: read_for, .. }, mut loaded } = read;
     let p = &params;
     let template = bool_or(p, "template", false);
     let at = at_param(p)?;
@@ -604,14 +629,34 @@ fn apply(s: &mut Session, read: PlaceRead) -> Result<Value> {
         loaded.natural = Rect::from_origin_size(Point::ORIGIN, size);
     }
     let natural = loaded.natural;
-    let m = match (old_node, rect) {
-        (Some(o), _) => replace_xf(&st.doc, o, natural, !is_text),
-        (None, Some(r)) => fit(natural, r),
-        // Its artboard's bottom-left corner on the target's.
-        (None, None) if let (Some(src), Some(to)) = (loaded.board, target) => Affine::translate((to.x0 - src.x0, to.y1 - src.y1)),
-        (None, None) => {
-            let c = at.or_else(|| st.doc.artboards.first().map(|a| a.rect.center())).unwrap_or_default();
-            Affine::translate(c - natural.center())
+    let raster = matches!(loaded.art, Art::Image(_));
+    let clip = raster && bool_or(p, "clip", false);
+    let anchor_id = anchor.as_ref().map(|(id, _)| *id);
+    let fitted = if raster && bool_or(p, "fit", false) {
+        let bounds = match anchor_id {
+            Some(id) => st.doc.bounds_of(&[id], false).ok_or_else(|| bad(PLACE, "Fit target has no bounds"))?,
+            None => target.or_else(|| st.doc.artboards.first().map(|a| a.rect)).ok_or_else(|| bad(PLACE, "no page to fit the raster"))?,
+        };
+        let scale = bounds.width() / natural.width();
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(bad(PLACE, "invalid Fit dimensions"));
+        }
+        Some(Affine::translate(bounds.center().to_vec2()) * Affine::scale(scale) * Affine::translate(-natural.center().to_vec2()))
+    } else {
+        None
+    };
+    let m = if let Some(matrix) = fitted {
+        matrix
+    } else {
+        match (old_node, rect) {
+            (Some(o), _) => replace_xf(&st.doc, o, natural, !is_text),
+            (None, Some(r)) => fit(natural, r),
+            // Its artboard's bottom-left corner on the target's.
+            (None, None) if let (Some(src), Some(to)) = (loaded.board, target) => Affine::translate((to.x0 - src.x0, to.y1 - src.y1)),
+            (None, None) => {
+                let c = at.or_else(|| st.doc.artboards.first().map(|a| a.rect.center())).unwrap_or_default();
+                Affine::translate(c - natural.center())
+            }
         }
     };
     let parent = st.insertion_parent();
@@ -622,6 +667,17 @@ fn apply(s: &mut Session, read: PlaceRead) -> Result<Value> {
     let (id, size) = s.edit("Place", |d, sel| {
         let node = transformed(build(d, loaded, link), m);
         let size = node.geometric_bounds_with(&d.symbol_boxes()).unwrap_or_default();
+        if clip && let Some(mask) = anchor_id {
+            let (parent, index, _) = d.position(mask).ok_or(EngineError::NoNode(mask))?;
+            let mut boundary = d.remove(mask)?;
+            super::object::as_clipping_path(Arc::make_mut(&mut boundary))?;
+            let mut group = Node::group(d.alloc_id(), vec![boundary, Arc::new(node)]);
+            group.set_clips(true);
+            group.name = Some(name.clone());
+            let id = d.insert(parent, index, group)?;
+            sel.set([id]);
+            return Ok((id, size));
+        }
         let (into, index) = match old {
             Some(old) => {
                 let (par, idx, _) = d.position(old).ok_or(EngineError::NoNode(old))?;
@@ -768,7 +824,7 @@ fn read_queue(p: Value, queued: Vec<Value>) -> Result<QueueRead> {
 
 impl Session {
     /// `file.place.queue`'s checks (with no document open, the error `file.place.queue` gives) of
-    /// `params` → what reads the files ([`QueueJob::read`]; on the
+    /// `params`  what reads the files ([`QueueJob::read`]; on the
     /// desktop the Place dialog's OK with several files does this off the UI thread).
     pub fn prepare_place_queue(&self, params: &Value) -> Result<QueueJob> {
         has_doc(self).map_err(|why| EngineError::Disabled(QUEUE.into(), why))?;
@@ -776,7 +832,7 @@ impl Session {
     }
 
     /// Run `file.place.queue` with the params of `read` as a command that loads the place cursor
-    /// with the files `read` holds instead of reading them again → `file.place.queue`'s reply.
+    /// with the files `read` holds instead of reading them again  `file.place.queue`'s reply.
     pub fn place_queue_read(&mut self, read: QueueRead) -> Result<Value> {
         let params = read.params.clone();
         self.queue_hand_off = Some(read);
@@ -821,7 +877,7 @@ fn color_mode(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// `l` rendered as a PNG at most `px` (≤ [`MAX_THUMBNAIL`]) pixels on its longer side, base64.
+/// `l` rendered as a PNG at most `px` (� [`MAX_THUMBNAIL`]) pixels on its longer side, base64.
 fn thumbnail_png(l: Loaded, px: f64) -> Result<String> {
     let natural = l.natural;
     let mut d = Document::new(natural.width().max(1.0), natural.height().max(1.0));

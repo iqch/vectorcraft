@@ -20,11 +20,12 @@ pub(crate) struct Runtime {
     /// The context of the last frame, to wake the UI when a check is queued from a menu callback.
     #[cfg(not(target_arch = "wasm32"))]
     repaint: Option<egui::Context>,
-    /// Whether the result of Help ▸ Check for Updates is in view.
+    /// Whether the result of Help ? Check for Updates is in view.
     pub(crate) manual_window_open: bool,
     /// The web build has no updater; its window only says so.
     #[cfg(target_arch = "wasm32")]
     pub(crate) status_message: Option<String>,
+    interactive: bool,
 }
 
 impl Default for Runtime {
@@ -41,6 +42,7 @@ impl Default for Runtime {
             manual_window_open: false,
             #[cfg(target_arch = "wasm32")]
             status_message: None,
+            interactive: false,
         }
     }
 }
@@ -57,6 +59,7 @@ pub(crate) fn check(app: &mut VectorcraftApp) -> Result<Value, String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         app.updates_rt.check_requested = true;
+        app.updates_rt.interactive = true;
         app.updates_rt.manual_window_open = true;
         if let Some(ctx) = &app.updates_rt.repaint {
             ctx.request_repaint();
@@ -92,7 +95,7 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
     {
         // The restart helper is scheduled before the app closes, so no update starts over unsaved work.
         let clean = !crate::unsaved::any_dirty(app);
-        match app.updates_rt.updater.show_if(ctx, clean) {
+        match if app.updates_rt.interactive { app.updates_rt.updater.show_if(ctx, clean) } else { Action::None } {
             Action::OpenUrl(url) => app.open_url(&url),
             Action::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::None => {}
@@ -139,6 +142,15 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
     }
 }
 
+pub(crate) fn badge(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.updates_rt.updater.prompt_open() && ui.button(egui::RichText::new("Update available").strong()).clicked() {
+        app.updates_rt.interactive = true;
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (app, ui);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,7 +172,7 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
-    fn startup_prompt_shows_and_closes() {
+    fn startup_offer_stays_quiet_until_requested() {
         let mut app = VectorcraftApp::new(Session::new(), Default::default());
         let ctx = egui::Context::default();
         let release = craft_update::Release {
@@ -177,5 +189,7 @@ mod tests {
         });
         output.textures_delta.clear();
         assert!(app.updates_rt.updater.prompt_open());
+        assert!(!app.updates_rt.interactive);
+        assert!(!app.updates_rt.manual_window_open);
     }
 }

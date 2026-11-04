@@ -37,9 +37,33 @@ pub fn check_params(session: &vectorcraft_engine::Session, id: &str, params: &Va
 }
 
 /// Runs `id` when the UI runs it itself: one of [`UI_COMMANDS`], or an engine command the UI
-/// handles its own way (a Window menu panel item that toggles, …) → `None` to leave it to the
+/// handles its own way (a Window menu panel item that toggles, .)  `None` to leave it to the
 /// engine.
 pub fn run_ui_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
+    // Custom desktop integrations share the same dispatcher as upstream UI commands.
+    if let Some(result) = crate::pose_extract::command(app, id, p) {
+        return Some(result);
+    }
+    if let Some(result) = crate::pose::command(app, id, p) {
+        return Some(result);
+    }
+    if let Some(result) = crate::remove_background::command(app, id, p) {
+        return Some(result);
+    }
+    if let Some(result) = crate::panels::nurbs::areas::command(app, id, p) {
+        return Some(result);
+    }
+    if let Some(result) = crate::hydra::command(app, id, p) {
+        return Some(result);
+    }
+    if let Some(result) = crate::automation_ui::command(app, id, p) {
+        return Some(result);
+    }
+    #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+    if let Some(result) = crate::python::command(app, id, p) {
+        return Some(result);
+    }
+
     // Window menu items and the named panel function keys toggle against the checked state;
     // other commands that open panels show them.
     if id == "window.panel" && p.get("toggle").and_then(Value::as_bool) == Some(true) && checked(app, id, p) == Some(true) {
@@ -152,6 +176,13 @@ fn run_ui_part2(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<
             app.ui.recent_files.clear();
             Ok(Value::Null)
         }
+        "file.removeRecent" => {
+            let Some(path) = p.get("path").and_then(Value::as_str) else {
+                return Some(Err("path is required".into()));
+            };
+            app.ui.recent_files.retain(|entry| entry != path);
+            Ok(Value::Null)
+        }
         "file.recentFiles" => Ok(json!(io::recent_files(app))),
         "file.place" => crate::place::run(app, p),
         "file.place.queue" => crate::place::queue(app, p),
@@ -179,8 +210,8 @@ fn run_ui_part2(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<
             crate::prefs_dialog::open(app, s("category").as_deref());
             Ok(Value::Null)
         }
-        // Edit → Color Settings… / Assign Profile… (no params): show the colour-management panel
-        // wherever it is, as Window › Separations Preview does (it isn't in an icon column, so a
+        // Edit  Color Settings. / Assign Profile. (no params): show the colour-management panel
+        // wherever it is, as Window > Separations Preview does (it isn't in an icon column, so a
         // flyout for it never opened: #4542).
         "edit.colorSettings" | "edit.assignProfile" if p.as_object().is_none_or(|o| o.is_empty()) => {
             crate::panel_docking::reveal_panel(app, "separations").and_then(|_| app.session.execute(id, p).map_err(|e| e.to_string()))
@@ -231,7 +262,7 @@ fn run_ui_part3(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<
         },
         "view.snapToPixel" => flag(&mut app.ui.view.snap_to_pixel),
         "view.snapToGlyph" => flag(&mut app.ui.view.snap_to_glyph),
-        // The preference itself (General › Use Precise Cursors), so the command, the dialog and the saved
+        // The preference itself (General > Use Precise Cursors), so the command, the dialog and the saved
         // preferences share one value.
         "view.preciseCursors" => {
             let on = !app.session.prefs.use_precise_cursors;
@@ -273,7 +304,7 @@ fn run_ui_part4(app: &mut VectorcraftApp, id: &str, _p: &Value) -> Option<Result
         "view.livePaintGaps" => flag(&mut app.ui.view.live_paint_gaps),
         "effect.last" => match app.last_effect.clone() {
             Some((e, params)) => {
-                let label = vectorcraft_effects::effect_info(&e).map(|i| i.label.trim_end_matches('…').to_string()).unwrap_or_else(|| e.clone());
+                let label = vectorcraft_effects::effect_info(&e).map(|i| i.label.trim_end_matches('.').to_string()).unwrap_or_else(|| e.clone());
                 let mut fields = params.as_object().cloned().unwrap_or_default();
                 fields.insert("__effect".into(), json!(e));
                 fields.insert("__label".into(), json!(label));
@@ -340,7 +371,7 @@ fn run_ui_part5(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<
         "view.zoomIn" | "view.zoomOut" => {
             let up = id == "view.zoomIn";
             let print = app.session.prefs.display_print_size;
-            // Selection & Anchor Display › Zoom to Selection: the selection comes to the middle.
+            // Selection & Anchor Display > Zoom to Selection: the selection comes to the middle.
             let focus = if app.session.prefs.zoom_to_selection { app.selection_box().map(|b| b.center()) } else { None };
             match app.view_mut() {
                 Some(v) => {
@@ -375,7 +406,7 @@ fn run_ui_part5(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<
             Ok(Value::Null)
         }
         "view.goToArtboard" => go_to_artboard(app, p),
-        // The navigator's four buttons as commands of their own, so Edit › Keyboard Shortcuts lists
+        // The navigator's four buttons as commands of their own, so Edit > Keyboard Shortcuts lists
         // them (view.goToArtboard needs an index, so a key alone can't run it).
         "view.firstArtboard" => go_to_artboard(app, &json!({ "index": "first" })),
         "view.previousArtboard" => go_to_artboard(app, &json!({ "index": "previous" })),
@@ -395,7 +426,7 @@ fn run_ui_part5(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<
             };
             Ok(json!(app.ui.screen_mode))
         }
-        // View › Rotate View and the status bar's angle menu: the view turns about the center of the
+        // View > Rotate View and the status bar's angle menu: the view turns about the center of the
         // canvas to the angle, normalized as a Rotate View drag normalizes it.
         "view.rotate" => {
             let key = "angle";
@@ -410,7 +441,7 @@ fn run_ui_part5(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<
                 None => Err("no document".into()),
             }
         }
-        // View › Rotate View to Selection: the view turns about the center of the canvas to the angle
+        // View > Rotate View to Selection: the view turns about the center of the canvas to the angle
         // of the selection's bounding box, so the box is square to the window.
         "view.rotateToSelection" => {
             let Some(st) = app.session.active() else { return Some(Err("no document".into())) };
@@ -501,7 +532,7 @@ fn run_ui_part6(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<
         "window.dock" => {
             let ui = &mut app.ui;
             // The bars the last Tab hid show again, unless the toolbar or the Control bar was shown
-            // another way since then (Window › Tools, Window › Control). Panels shown with Shift+Tab
+            // another way since then (Window > Tools, Window > Control). Panels shown with Shift+Tab
             // in between stay shown. Switching workspaces clears the record (`workspaces::apply`).
             // A shown toolbar made with New Toolbar counts as a bar Tab hides, so a record with none
             // of the three bars is of the toolbars made with New Toolbar alone.
@@ -799,7 +830,7 @@ fn run_ui_part11(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result
             Ok(Value::Null)
         }
         "ui.pdfPresetDialog" => crate::dialogs::open_pdf_preset(app, p),
-        // Save for Office Documents…: its dialog; with options, pick the file (or write `path`).
+        // Save for Office Documents.: its dialog; with options, pick the file (or write `path`).
         "document.exportForOffice" if p.as_object().is_none_or(|o| o.is_empty()) => crate::dialogs::office_export::open(app),
         "document.exportForOffice" => io::save_command_output(app, id, "png", p.clone()).map(|path| json!({ "path": path })),
         "ui.dxfOptionsDialog" if app.session.active().is_none() => Err("no document".into()),
@@ -840,7 +871,7 @@ fn run_ui_part12(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result
     let r = match id {
         "file.showPackage" => crate::dialogs::package::show_package(app, p),
         "docInfo.save" => crate::panels::doc_info::save_report(app, p),
-        // Slice Options… and Divide Slices…: their dialogs, on the selected slices.
+        // Slice Options. and Divide Slices.: their dialogs, on the selected slices.
         "object.slice.options" if p.as_object().is_none_or(|o| o.is_empty()) => crate::dialogs::slices::open_options(app),
         "object.slice.divide" if p.as_object().is_none_or(|o| o.is_empty()) => crate::dialogs::slices::open_divide(app),
         "ui.epsOptionsDialog" if app.session.active().is_none() => Err("no document".into()),
@@ -852,7 +883,7 @@ fn run_ui_part12(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result
         "file.saveForWeb" if p.as_object().is_none_or(|o| o.is_empty()) => crate::dialogs::save_for_web::open(app),
         "file.saveForWeb" => crate::dialogs::save_for_web::save(app, p.clone()),
         "file.saveForWeb.browser" => crate::dialogs::save_for_web::browser_preview(app, p),
-        // File → Export Selection…: the selection becomes one asset (`multiple: true`: one per
+        // File  Export Selection.: the selection becomes one asset (`multiple: true`: one per
         // object), shown checked on Export for Screens' Assets tab.
         "file.exportSelection" => {
             app.run("assets.add", json!({ "multiple": p.get("multiple").and_then(Value::as_bool).unwrap_or(false) })).map(|r| {
@@ -863,7 +894,7 @@ fn run_ui_part12(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result
         }
         "css.copy" => crate::panels::css_properties::copy(app, p),
         "css.exportFile" => crate::panels::css_properties::export_file(app, p),
-        // File → Print…: its dialog; with params, print (or save the job as a PDF) without it.
+        // File  Print.: its dialog; with params, print (or save the job as a PDF) without it.
         "file.print" if p.as_object().is_none_or(|o| o.is_empty()) => crate::dialogs::print::open(app),
         "file.print" => crate::print::run(app, p),
         "print.printers" => Ok(crate::print::printers(app)),
@@ -935,4 +966,19 @@ fn go_to_artboard(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> 
     crate::panels::artboards::select(app, to);
     crate::canvas::fit(app, "view.fitArtboard");
     Ok(json!({ "index": to }))
+}
+
+#[cfg(test)]
+mod custom_dispatch_tests {
+    use super::*;
+
+    #[test]
+    fn background_removal_commands_reach_the_ui_handler() {
+        let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
+        for id in ["image.removeBackground.panel", "image.removeBackground.status", "image.removeBackground.cancel"] {
+            // An operation may report missing models or platform support. It must still be
+            // recognized by the UI instead of falling through to the engine as unknown.
+            assert!(run_ui_command(&mut app, id, &json!({})).is_some(), "{id} was not routed");
+        }
+    }
 }

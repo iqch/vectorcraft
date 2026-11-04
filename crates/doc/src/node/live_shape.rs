@@ -5,6 +5,14 @@ use super::{Affine, CornerKind, Deserialize, PathData, Point, Rect, Serialize, c
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "shape", rename_all = "lowercase")]
 pub enum LiveShape {
+    /// Original NURBS geometry with its display outline and object transform.
+    Nurbs {
+        curve: vectorcraft_geom::nurbs::NurbsPath,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color_stroke: Option<Box<crate::nurbs_color::ColorStroke>>,
+        preview: PathData,
+        xf: Affine,
+    },
     Rectangle {
         /// Untransformed width/height. Transforms fold their scale into these (see
         /// [`LiveShape::transform`]), so they are document lengths unless `xf` shears.
@@ -77,7 +85,7 @@ impl LiveShape {
             LiveShape::Rectangle { radii_relative, .. } | LiveShape::Polygon { radii_relative, .. } | LiveShape::Path { radii_relative, .. } => {
                 *radii_relative
             }
-            LiveShape::Ellipse { .. } | LiveShape::Line { .. } => false,
+            LiveShape::Nurbs { .. } | LiveShape::Ellipse { .. } | LiveShape::Line { .. } => false,
         }
     }
     pub fn label(&self) -> &'static str {
@@ -87,6 +95,8 @@ impl LiveShape {
             LiveShape::Ellipse { .. } => "Ellipse",
             LiveShape::Polygon { .. } => "Polygon",
             LiveShape::Line { .. } => "Line",
+            LiveShape::Nurbs { color_stroke: Some(_), .. } => "Colored NURBS",
+            LiveShape::Nurbs { .. } => "NURBS",
             LiveShape::Path { .. } => "Path",
         }
     }
@@ -106,6 +116,7 @@ impl LiveShape {
                 cut_corners(&outline, &radii, kinds).0
             }
             LiveShape::Line { a, b } => shapes::line(*a, *b),
+            LiveShape::Nurbs { preview, xf, .. } => preview.transformed(*xf),
             LiveShape::Path { base, radii, kinds, radii_relative } => {
                 let radii = crate::corners::resolve_stored_radii(base, radii, *radii_relative);
                 cut_corners(base, &radii, kinds).0
@@ -206,7 +217,7 @@ impl LiveShape {
                 *xf = a * *xf;
                 !moves_only(a) && self.fold_scale()
             }
-            LiveShape::Ellipse { xf, .. } => {
+            LiveShape::Nurbs { xf, .. } | LiveShape::Ellipse { xf, .. } => {
                 *xf = a * *xf;
                 false
             }
@@ -263,7 +274,7 @@ impl LiveShape {
         let radii: &mut [f64] = match self {
             LiveShape::Rectangle { radii, .. } => radii,
             LiveShape::Polygon { radii, .. } | LiveShape::Path { radii, .. } => radii,
-            LiveShape::Ellipse { .. } | LiveShape::Line { .. } => return false,
+            LiveShape::Nurbs { .. } | LiveShape::Ellipse { .. } | LiveShape::Line { .. } => return false,
         };
         if relative || !radii.iter().any(|r| *r > 0.0) || k <= 1e-12 {
             return false;
@@ -274,7 +285,7 @@ impl LiveShape {
     /// Rotation angle of the live shape in degrees, clockwise on the page (y points down).
     pub fn angle_deg(&self) -> f64 {
         match self {
-            LiveShape::Rectangle { xf, .. } | LiveShape::Ellipse { xf, .. } | LiveShape::Polygon { xf, .. } => {
+            LiveShape::Nurbs { xf, .. } | LiveShape::Rectangle { xf, .. } | LiveShape::Ellipse { xf, .. } | LiveShape::Polygon { xf, .. } => {
                 let c = xf.as_coeffs();
                 c[1].atan2(c[0]).to_degrees()
             }

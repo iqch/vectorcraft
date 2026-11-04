@@ -29,10 +29,13 @@ pub(super) const SPEC: DialogSpec = DialogSpec {
 };
 
 /// The options row: (field, label, tooltip).
-const OPTIONS: [(&str, &str, &str); 3] = [
+const OPTIONS: [(&str, &str, &str); 6] = [
     ("link", "Link", "Keep a link to an image file instead of only embedding it"),
     ("template", "Template", "Place onto a new locked, dimmed template layer below the current layer"),
     ("replace", "Replace", "Swap the selected object for the file, keeping its place and transform"),
+    ("fit", "Fit", "Fit the raster to the first selected object's width, preserving aspect ratio; without selection use the page width and centre"),
+    ("clip", "Clip", "Clip the raster with the first selected object; can be combined with Fit"),
+    ("findPeople", "Find people", "Automatically extract editable Pose objects from each newly placed raster using the configured ONNX models"),
 ];
 
 fn body(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
@@ -73,11 +76,25 @@ fn body(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
     }
     ui.add_space(10.0);
     // The options row.
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 18.0;
         for (key, label, tip) in OPTIONS {
             let on = d.bool(key);
-            let enabled = key != "replace" || d.bool("__replace");
+            let enabled = if matches!(key, "fit" | "clip") {
+                files.len() == 1 && !d.bool("replace") && !d.bool("template")
+            } else if key == "findPeople" {
+                !cfg!(target_arch = "wasm32")
+                    && !d.bool("template")
+                    && files.iter().any(|f| {
+                        f.get("path")
+                            .or_else(|| f.get("name"))
+                            .and_then(Value::as_str)
+                            .and_then(vectorcraft_engine::cmd::fileio::format_for_name)
+                            .is_some_and(|format| format.raster)
+                    })
+            } else {
+                key != "replace" || d.bool("__replace")
+            };
             let tip = if key == "link" { link_tip(d) } else { tl!(tip).to_string() };
             if widgets::check_tip(ui, tl!(label), on && enabled, enabled, &tip) {
                 d.fields.insert(key.into(), json!(!on));

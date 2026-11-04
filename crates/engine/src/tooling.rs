@@ -158,7 +158,9 @@ impl Session {
     /// None for the other selection tools and the view tools.
     fn lent_tool(&self, id: &str, mods: &Mods) -> Option<&'static str> {
         use vectorcraft_tools::catalog::{edits_anchors, is_selection_tool};
-        if matches!(id, "hand" | "zoom" | "rotateView") {
+        // The NURBS editor owns Ctrl/Cmd-click for shape-preserving refinement.
+        // Borrowing Selection here would consume that click and move the object.
+        if matches!(id, "hand" | "zoom" | "rotateView" | "nurbs" | "nurbsCreate" | "poseEdit" | "puppetWarp") {
             return None;
         }
         if id == "directSelection" && mods.cmd && mods.alt {
@@ -272,6 +274,7 @@ impl Session {
             doc: &st.doc,
             ruler_origin: st.doc.ruler_origin_for(view.artboard),
             revision: (st.uid, st.revision),
+            puppet_method: st.puppet_method,
             selection: &st.selection,
             zoom: view.zoom,
             isolation: st.isolation,

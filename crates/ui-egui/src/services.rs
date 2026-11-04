@@ -71,6 +71,8 @@ pub type OpenInFn = Box<dyn FnMut(&str) -> Result<bool, String>>;
 /// Platform services injected by the host app (desktop or web).
 #[derive(Default)]
 pub struct Services {
+    /// Start a loopback control endpoint after the app is already running.
+    pub control_start: Option<Box<dyn FnMut(u16, egui::Context) -> Result<ControlEndpoint, String>>>,
     /// Show an open dialog; returns a path.
     pub pick_open: Option<PickOpen>,
     /// Show a save dialog (suggested name, folder, file types); returns a path.
@@ -165,3 +167,9 @@ pub struct Services {
 
 /// Rewrites one window's raw input before egui reads it ([`Services::native_input_hook`]).
 pub type NativeInputHook = std::sync::Arc<dyn Fn(&mut egui::RawInput) + Send + Sync>;
+
+pub struct ControlEndpoint {
+    pub port: u16,
+    pub requests: std::sync::mpsc::Receiver<crate::ControlRequest>,
+    pub stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}

@@ -139,7 +139,7 @@ fn images_bend_as_a_raster_mesh_warp() {
     let out = evaluated(&s, e);
     let mut pieces = 0;
     out[0].walk(&mut |c| pieces += matches!(c.kind, NodeKind::Image(_)) as usize);
-    assert!(pieces >= 32, "{pieces} pieces");
+    assert_eq!(pieces, 1, "the mesh is sampled into one raster");
     // The arch lifts the image's middle above its top edge, not its corners.
     let img = vectorcraft_render::Renderer::new().render_region(&s.doc().unwrap().doc, Rect::new(0.0, 0.0, 200.0, 200.0), 1.0, true);
     let b = node(&s, e).geometric_bounds().unwrap();
@@ -147,11 +147,15 @@ fn images_bend_as_a_raster_mesh_warp() {
     let mid = img.pixel(120, 97);
     assert!(mid[0] > 200 && mid[1] < 60, "the middle rose: {mid:?}");
     assert!(img.pixel(101, 95)[1] > 200, "the corner stayed: {:?}", img.pixel(101, 95));
-    // The pieces export as clipped images, bent in the SVG too.
+    // The exported raster retains the bend and stores its pixels once.
     let svg = s.execute("document.export", &json!({"format": "svg"})).unwrap()["dataBase64"].as_str().unwrap().to_string();
     let svg = String::from_utf8(vectorcraft_format::base64_decode(&svg).unwrap()).unwrap();
-    assert!(svg.matches("<use").count() >= 32 && svg.contains("clip"), "{}", &svg[..svg.len().min(400)]);
-    assert_eq!(svg.matches("<image").count(), 1, "the pieces share the image's pixels");
+    assert_eq!(svg.matches("<image").count(), 1, "one copy of the warped image");
+    let back = vectorcraft_svg::import(&svg).unwrap();
+    let img = vectorcraft_render::Renderer::new().render_region(&back, Rect::new(0.0, 0.0, 200.0, 200.0), 1.0, true);
+    let mid = img.pixel(120, 97);
+    assert!(mid[0] > 200 && mid[1] < 60, "the exported middle rose: {mid:?}");
+    assert!(img.pixel(101, 95)[1] > 200, "the exported corner stayed: {:?}", img.pixel(101, 95));
 }
 
 /// A selected embedded 2×2 image, 80×80 pt at (100, 100): a red column left of a blue one.

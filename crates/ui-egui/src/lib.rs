@@ -62,6 +62,8 @@ pub mod placing;
 pub mod plugin_runs;
 pub mod prefs_dialog;
 pub mod print;
+#[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+pub mod python;
 pub mod recovery;
 pub mod render_worker;
 pub mod screen_color;
@@ -107,8 +109,13 @@ pub use state::{UiState, View};
 pub use sysclip::{ClipboardProbeFactory, ClipboardRead, MakeFlavour, SystemClipboard};
 
 mod app;
+mod automation_ui;
 mod caches;
 mod clock;
+mod hydra;
+mod pose;
+mod pose_extract;
+mod remove_background;
 mod services;
 
 pub use app::MAX_RECENT_FONTS;
@@ -117,7 +124,8 @@ pub use clock::{now_ms, now_secs};
 #[cfg(test)]
 pub(crate) use services::browsable_url;
 pub use services::{
-    DownloadFn, ExistsFn, FileFilter, FilePick, Inbox, NativeInputHook, OpenUrlFn, PickOpen, PickSave, ReadFn, RevealFn, Services, WriteFn,
+    ControlEndpoint, DownloadFn, ExistsFn, FileFilter, FilePick, Inbox, NativeInputHook, OpenUrlFn, PickOpen, PickSave, ReadFn, RevealFn, Services,
+    WriteFn,
 };
 use state::{GeometryStamp, InputGeneration, PendingScreenshot, QueuedScreenshot};
 pub(crate) use state::{InputFrame, take_frame_once};
@@ -147,6 +155,10 @@ pub struct VectorcraftApp {
     /// moves ([`native_menu::sync`]).
     run_count: u64,
     control_rx: Option<Receiver<ControlRequest>>,
+    automation_rt: automation_ui::Runtime,
+    hydra_rt: hydra::Runtime,
+    remove_background_rt: remove_background::Runtime,
+    pose_extract_rt: pose_extract::Runtime,
     /// Window captures asked for and not answered yet.
     pending_screenshots: Vec<PendingScreenshot>,
     /// Admitted captures whose settled frame has not come yet (issued one at a time).

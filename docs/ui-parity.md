@@ -625,3 +625,20 @@ separate. Scores and hours unchanged. [Behavior and command details](development
 | 2026-10-22 | minor | Merge current main and complete the Turkish tab-drag labels and validation messages requested by the maintainer; all 24 catalogs covered; scores and estimates unchanged. |
 | 2026-10-22 | minor | Tab-drag follow-up: reconcile upstream progress updates and document drag lifecycle, insertion behavior and regression contracts; behavior, scores and estimates unchanged. |
 | 2026-10-22 | minor | Artwork dragged with Selection switches visible document tabs after a 400 ms hover, then copies editable artwork on canvas release; source and clipboard stay intact; scores and hours unchanged |
+
+
+## Custom Python extension evidence — 2026-10-29
+
+The optional desktop Python preview adds decorated script menu items, an output/error log and attached native Qt menus. This is a custom extension, not a new target-app parity claim. Scope and verification limitations are recorded in [python.md](python.md).
+
+
+## NURBS areas extension — 2026-10-30
+
+Extension status updated 2026-10-30 (minor): native NURBS contours partition a closed base into individually filled areas. Standard paint, embedded raster clipping, eyedropper copy/link and make-unique retain editable sources. Custom extension; target-app scores, hours and milestone estimates are unchanged. Scope and limits: [NURBS areas](nurbs-areas.md).
+
+| Date | Change | Summary |
+|---|---|---|
+| 2026-10-30 | minor | Add NURBS Areas extension; scores and estimates unchanged. |
+
+
+<!-- 2026-11-04: upstream 0.21 conflict metadata retained; local conflict-side notes preserved in docs/local-018-merge-history/docs-ui-parity.md.md. Combined release validation pending. -->

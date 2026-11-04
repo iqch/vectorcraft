@@ -35,7 +35,14 @@ pub(super) fn painted_name(n: &Node, name: &str, lang: crate::i18n::Lang) -> Str
 pub(crate) fn shown_name(app: &VectorcraftApp, n: &Node, lang: crate::i18n::Lang) -> String {
     let xml_id = app.session.prefs.identify_objects_by == "xmlId";
     let label = n.identify_label(xml_id);
-    if xml_id { label } else { painted_name(n, &label, lang) }
+    let text = if xml_id { label } else { painted_name(n, &label, lang) };
+    if n.extras().nurbs_debris.as_deref().is_some_and(|d| d.error.is_some())
+        || n.extras().nurbs_region.as_deref().is_some_and(|r| app.session.active().is_some_and(|s| r.problem(&s.doc).is_some()))
+    {
+        format!("⚠ {text}")
+    } else {
+        text
+    }
 }
 
 /// Whether `n` gets rows for what it holds (a compound path's paths are one object).

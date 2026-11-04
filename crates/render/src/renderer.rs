@@ -51,6 +51,7 @@ impl Renderer {
             doc_inputs: None,
             transparency: None,
             live: live::LiveCache::default(),
+            color_strips: Default::default(),
             knockout: false,
             shape_of: 0,
             fx_arts: FrameCache::new(lru::FX_ART_BUDGET, 256),
@@ -199,6 +200,7 @@ impl Renderer {
         self.placed_arts.sweep(g);
         self.brushes.entries.sweep(g);
         self.live.sweep(g);
+        self.color_strips.sweep(g);
     }
 
     /// Draw frame `f` (`w`×`h` pixels): the background, the artboards and the page's art.

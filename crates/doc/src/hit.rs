@@ -488,6 +488,16 @@ fn object_hit(n: &Node, p: Point, opt: HitOptions, symbols: &SymbolBoxes, editab
 /// ([`Node::geometric_bounds_with`]).
 fn hit_test_skipping(doc: &Document, p: Point, opt: HitOptions, skip: &dyn Fn(NodeId) -> bool, editable_only: bool) -> Option<Hit> {
     let finish = |mut h: Hit| {
+        // Generated Pose paths are an atomic object for selection/direct selection,
+        // including older files which stored a Pose as a non-layer root.
+        if let Some(index) =
+            h.ancestry.iter().position(|id| doc.node(*id).is_some_and(|n| n.extras().pose.is_some() || n.extras().sdf_meta.is_some()))
+        {
+            if let Some(id) = h.ancestry.get(index).copied() {
+                h.leaf = id;
+                h.ancestry.truncate(index + 1);
+            }
+        }
         h.contents_of = h.ancestry.iter().rev().copied().find(|a| doc.node(*a).is_some_and(edits_contents));
         h.layers = h.ancestry.iter().take_while(|a| doc.node(**a).is_some_and(Node::is_layer)).count();
         h
@@ -717,6 +727,23 @@ fn hit_order<'a>(parent: &Node, children: &'a [std::sync::Arc<Node>], p: Point) 
 /// paints there (arrowheads, alignment, width profile, projecting caps, miter spikes), else its
 /// outline within the tolerance. Outline mode hits the outline only.
 fn hit_stroke(n: &Node, bp: &vectorcraft_geom::BezPath, rule: vectorcraft_geom::FillRule, p: Point, opt: HitOptions) -> Option<HitKind> {
+    if !opt.outline
+        && let NodeKind::Path { live: Some(live), .. } = &n.kind
+        && let crate::LiveShape::Nurbs { curve, xf, color_stroke: Some(style), .. } = &**live
+    {
+        for item in n.appearance.items.iter().rev() {
+            if let AppearanceItem::Stroke(st) = item
+                && st.visible
+                && !st.paint.is_none()
+                && st.width > 0.0
+                && let Ok(strip) = style.strip(curve, *xf, st, 256)
+                && (fill_contains(&strip.outline, vectorcraft_geom::FillRule::NonZero, p) || stroke_contains(&strip.outline, 0.0, opt.tol, p))
+            {
+                return Some(HitKind::Stroke);
+            }
+        }
+        return stroke_contains(bp, 0.0, opt.tol, p).then_some(HitKind::Outline);
+    }
     if !opt.outline && n.appearance.stroke_hit(bp, rule, p, opt.tol) {
         return Some(HitKind::Stroke);
     }

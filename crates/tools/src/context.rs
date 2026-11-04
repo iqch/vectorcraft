@@ -117,6 +117,8 @@ pub struct ToolContext<'a> {
     /// every change of the document or the selection: what a tool keeps between pointer events
     /// for the document as it is (the snap targets of hovering) is keyed on it.
     pub revision: (u64, u64),
+    /// Session-only solver selected for this document's Puppet Warp tool.
+    pub puppet_method: crate::distort::puppet_solver::Method,
     pub selection: &'a Selection,
     /// Screen pixels per document point.
     pub zoom: f64,

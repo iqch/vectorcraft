@@ -143,8 +143,12 @@ opt-level = 1
 debug = "line-tables-only"
 
 [profile.release]
-lto = "thin"
+opt-level = 3
+lto = "fat"
 codegen-units = 1
+debug = false
+strip = "debuginfo"
+incremental = false
 
 [patch.crates-io]
 hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "f8f8829cc7be65d466d687dae381d1ca60e31242" }

@@ -459,9 +459,12 @@ fn main() -> std::process::ExitCode {
                     rs.device.set_device_lost_callback(move |reason, msg| loss.report(&ctx, format!("{reason:?}: {msg}")));
                 }
                 app.custom_titlebar = custom_titlebar;
+                app.services.control_start = Some(Box::new(control_server::start_live));
                 if let Some(port) = control_port {
-                    let rx = control_server::start(port, cc.egui_ctx.clone());
-                    app = app.with_control(rx).with_automation_roots(roots.clone());
+                    if let Err(e) = app.start_control(port, cc.egui_ctx.clone()) {
+                        eprintln!("control server: {e}");
+                    }
+                    app = app.with_automation_roots(roots.clone());
                     if let Some(roots) = &roots {
                         // Everywhere the app doesn't say whose work it is (worker threads), the
                         // roots hold: unconfined is only what the person at the keyboard does.

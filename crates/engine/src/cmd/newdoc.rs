@@ -140,6 +140,7 @@ pub struct DocSettings {
     pub bleed: [f64; 4],
     pub background: Background,
     pub color_mode: ColorMode,
+    pub canvas_color: Option<vectorcraft_color::Color>,
     /// 1 to 2400 ppi (a saved preset's value outside that range is read as the nearer end).
     #[serde(deserialize_with = "de_ppi")]
     pub raster_effects_ppi: f64,
@@ -161,6 +162,7 @@ impl Default for DocSettings {
             bleed: [0.0; 4],
             background: Background::Transparent,
             color_mode: ColorMode::Rgb,
+            canvas_color: None,
             raster_effects_ppi: 72.0,
             preview_mode: PreviewMode::Default,
         }
@@ -173,6 +175,21 @@ pub const MAX_ARTBOARDS: u32 = 1000;
 pub const RASTER_PPI: [(f64, &str); 3] = [(72.0, "Screen (72 ppi)"), (150.0, "Medium (150 ppi)"), (300.0, "High (300 ppi)")];
 
 impl DocSettings {
+    /// Explicit dialog fields override these defaults after a preset is chosen.
+    pub fn environment_defaults(&mut self) {
+        if let Ok(mode) = std::env::var("VECTORCRAFT_DEFAULT_COLOR_MODE") {
+            match mode.trim().to_ascii_lowercase().as_str() {
+                "rgb" => self.color_mode = ColorMode::Rgb,
+                "cmyk" => self.color_mode = ColorMode::Cmyk,
+                _ => {}
+            }
+        }
+        if let Ok(color) = std::env::var("VECTORCRAFT_DEFAULT_CANVAS_COLOR")
+            && let Some(color) = vectorcraft_color::Color::from_hex(color.trim())
+        {
+            self.canvas_color = Some(color);
+        }
+    }
     /// The columns a grid actually uses (0 or more than the artboards: one row).
     pub fn grid_columns(&self) -> usize {
         let n = self.artboards.max(1) as usize;
@@ -208,6 +225,7 @@ impl DocSettings {
             "artboardLayout": {"layout": self.layout.id(), "columns": self.grid_columns(), "spacing": self.spacing, "rightToLeft": self.right_to_left},
             "bleed": self.bleed,
             "backgroundContents": self.background.id(),
+            "canvasColor": self.canvas_color,
             "colorMode": color_mode_id(self.color_mode),
             "rasterEffectsPpi": self.raster_effects_ppi,
             "previewMode": self.preview_mode.id(),
@@ -262,6 +280,15 @@ impl DocSettings {
                 "rgb" | "rgb color" => ColorMode::Rgb,
                 "cmyk" | "cmyk color" => ColorMode::Cmyk,
                 _ => return Err(bad(cmd, format!("colorMode must be rgb or cmyk, not `{m}`"))),
+            };
+        }
+        if let Some(value) = p.get("canvasColor") {
+            self.canvas_color = if value.is_null() {
+                None
+            } else if let Some(hex) = value.as_str() {
+                Some(vectorcraft_color::Color::from_hex(hex).ok_or_else(|| bad(cmd, "invalid canvasColor hex"))?)
+            } else {
+                Some(serde_json::from_value(value.clone()).map_err(|e| bad(cmd, e.to_string()))?)
             };
         }
         if let Some(v) = p.get("rasterEffectsPpi").filter(|v| !v.is_null()) {
@@ -343,7 +370,7 @@ impl DocSettings {
                 show_cross_hairs: false,
                 show_video_safe_areas: false,
                 video_ruler_pixel_aspect_ratio: 1.0,
-                color: None,
+                color: self.canvas_color,
             })
             .collect();
         d
@@ -597,10 +624,11 @@ const RECENT: usize = 12;
 /// `file.new`: a new document from a preset and/or explicit settings.
 pub(crate) fn file_new(s: &mut Session, p: &Value) -> Result<Value> {
     const C: &str = "file.new";
-    let base = match str_param(p, "preset") {
+    let mut base = match str_param(p, "preset") {
         Some(name) => find(s, name).ok_or_else(|| bad(C, format!("no preset called `{name}` (see file.newPresets)")))?,
         None => s.default_settings(),
     };
+    base.environment_defaults();
     // A preset keeps its name in Recent unless its size changed (turning it doesn't count).
     let sorted = |d: &DocSettings| (d.width.min(d.height), d.width.max(d.height), d.units);
     let size = str_param(p, "preset").map(|_| sorted(&base));

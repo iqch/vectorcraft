@@ -695,7 +695,9 @@ impl Document {
     /// [`Document::is_editable`] with the locked artboards `locks` of this document, measured
     /// once for many ids.
     pub fn is_editable_with(&self, locks: &LockedArtboards, id: NodeId) -> bool {
-        self.ancestry(id).is_some_and(|a| a.iter().all(|i| self.node(*i).is_some_and(|n| n.visible && !n.locked))) && !locks.holds_id(id)
+        self.ancestry(id)
+            .is_some_and(|a| a.iter().all(|i| self.node(*i).is_some_and(|n| n.visible && !n.locked && (*i == id || n.extras().pose.is_none()))))
+            && !locks.holds_id(id)
     }
 
     /// [`Document::is_editable`] for many ids: the art on the locked artboards is measured once

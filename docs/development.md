@@ -521,3 +521,18 @@ Scores and hour estimates are unchanged.
 | 2026-10-22 | minor | Merge current main and complete the Turkish tab-drag labels and validation messages requested by the maintainer; all 24 catalogs covered; scores and estimates unchanged. |
 | 2026-10-22 | minor | Tab-drag follow-up: reconcile upstream progress updates and document drag lifecycle, insertion behavior and regression contracts; behavior, scores and estimates unchanged. |
 | 2026-10-22 | minor | Artwork dragged with Selection switches visible document tabs after a 400 ms hover, then copies editable artwork on canvas release; source and clipboard stay intact; scores and hours unchanged |
+
+
+## Embedded Python build — 2026-10-29
+
+The optional CPython 3.14 desktop preview is built and staged with scripts/build-python.ps1; see [the Python host guide](python.md) for runtime files, userSetup.py search order and the minimal menu/document API. It is off in normal and web builds.
+
+2026-10-30: scripts/automation-work.cmd runs check, focused automation tests and optimized Python build with four Cargo jobs; -From test/build resumes a failed stage. Status/logs in target/automation-work. API examples in docs/python.md.
+
+2026-10-30 Hydra: scripts/hydra-work.cmd resumes check/test/build with status heartbeat, four Cargo jobs and ThinLTO. scripts/build-hydra.cmd builds the Windows native USD imaging helper against the configured SDK. Runtime and command details: [hydra.md](hydra.md).
+
+
+2026-10-30 Hydra live follow-up verified: persistent native USD stage and renderer, camera/session visibility updates, coalesced live rendering <=4Hz, View tab with numeric camera column left / pitch-roll-FOV sliders right / yaw-zoom-camera path below, Scene and Renderer tab with grouped rows, frame slider, virtualized checkbox tree, Hydra draw modes/complexity/purposes/culling/materials/lights and discovered delegate settings. Native persistence/camera/poles/masks/reload tests passed; focused engine tests3/3 and28-crate layering passed. Actual mouse drag triggered3 renders before release; actual checkbox produced fully transparent output then restored the branch. Both tabs inspected as PNGs. Optimized four-job/ThinLTO build vectorcraft_20261030_1617.exe, normal exit0. No parity score or estimate changed; no full Clippy/CI/wasm claim. Details: docs/hydra.md.
+
+
+<!-- 2026-11-04: upstream 0.21 conflict metadata retained; local conflict-side notes preserved in docs/local-018-merge-history/docs-development.md.md. Combined release validation pending. -->

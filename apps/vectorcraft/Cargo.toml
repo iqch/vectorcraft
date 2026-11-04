@@ -13,6 +13,7 @@ workspace = true
 default = ["wgpu", "accessibility"]
 wgpu = ["eframe/wgpu", "dep:winsafe"]
 accessibility = ["eframe/accesskit"]
+python = ["vectorcraft-ui-egui/python"]
 
 [dependencies]
 vectorcraft-engine = { workspace = true, features = ["bundled-fonts"] }

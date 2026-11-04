@@ -27,7 +27,7 @@ pub(super) const SPEC: DialogSpec = DialogSpec { inputs: |_| &["presetName"], ..
 pub(super) const MORE_SPEC: DialogSpec = DialogSpec { inputs: |_| &["presetName"], ..DialogSpec::window(show_more, confirm) };
 
 /// The fields `file.new` takes.
-const PARAMS: [&str; 12] = [
+const PARAMS: [&str; 13] = [
     "preset",
     "name",
     "width",
@@ -38,6 +38,7 @@ const PARAMS: [&str; 12] = [
     "bleed",
     "backgroundContents",
     "colorMode",
+    "canvasColor",
     "rasterEffectsPpi",
     "previewMode",
 ];
@@ -77,6 +78,9 @@ pub fn open(app: &mut VectorcraftApp) {
 
 /// Fill the fields from a preset.
 fn apply(d: &mut Dialog, s: &DocSettings) {
+    let mut defaults = s.clone();
+    defaults.environment_defaults();
+    let s = &defaults;
     let Value::Object(mut v) = s.to_json() else { return };
     for k in ["size", "orientation"] {
         v.remove(k);
@@ -292,6 +296,9 @@ pub(crate) fn preset_name(name: &str) -> &str {
 /// A preset card: a page-proportioned thumbnail, the name and the size (New Document, the Home
 /// screen). Returns the card's response.
 pub fn preset_card(ui: &mut egui::Ui, s: &DocSettings, selected: bool) -> egui::Response {
+    let mut defaults = s.clone();
+    defaults.environment_defaults();
+    let s = &defaults;
     let t = Tokens::get(ui.ctx());
     let label = preset_name(&s.name);
     let (r, resp) = ui.allocate_exact_size(egui::vec2(146.0, 150.0), egui::Sense::click());
@@ -306,7 +313,14 @@ pub fn preset_card(ui: &mut egui::Ui, s: &DocSettings, selected: bool) -> egui::
         egui::vec2((s.width as f32 * k).max(4.0), (s.height as f32 * k).max(4.0)),
     );
     p.rect_filled(page.translate(egui::vec2(2.0, 2.0)), 0.0, egui::Color32::from_black_alpha(80));
-    p.rect_filled(page, 0.0, egui::Color32::WHITE);
+    let color = s
+        .canvas_color
+        .map(|c| {
+            let [r, g, b, a] = c.to_rgba8(1.0);
+            egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+        })
+        .unwrap_or(egui::Color32::WHITE);
+    p.rect_filled(page, 0.0, color);
     // The name on up to two lines, then the size.
     let mut job = egui::text::LayoutJob::single_section(
         label.to_string(),
@@ -474,6 +488,16 @@ fn background(ui: &mut egui::Ui, d: &mut Dialog, width: f32) {
         }
         ui.painter().rect_stroke(chip, 2.0, egui::Stroke::new(1.0, t.input_border), egui::StrokeKind::Inside);
     });
+    let mut color = d
+        .fields
+        .get("canvasColor")
+        .and_then(|v| serde_json::from_value::<vectorcraft_color::Color>(v.clone()).ok())
+        .unwrap_or(vectorcraft_color::Color::WHITE)
+        .to_rgba8(1.0);
+    let label = ui.label("Canvas color");
+    if ui.color_edit_button_srgba_unmultiplied(&mut color).labelled_by(label.id).changed() {
+        d.fields.insert("canvasColor".into(), json!(vectorcraft_color::Color::rgb8(color[0], color[1], color[2])));
+    }
 }
 
 /// A dropdown bound to `d.fields[key]` over (value, label) pairs.

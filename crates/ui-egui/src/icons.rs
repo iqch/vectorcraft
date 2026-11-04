@@ -29,6 +29,8 @@ pub fn tool_icon(name: &str) -> &'static str {
         "tool-pen-delete" => "pen-tool-delete",
         "tool-anchor" => "dc-anchor",
         "tool-curvature" => "spline",
+        "tool-nurbs" => "nurbs",
+        "tool-nurbs-edit" => "nurbs-edit",
         "tool-type" => "dc-type",
         "tool-type-area" => "dc-type-area",
         "tool-type-path" => "dc-type-path",

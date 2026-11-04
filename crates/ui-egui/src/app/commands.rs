@@ -15,6 +15,8 @@ fn completed_pathfinder_operation<'a>(id: &'a str, params: &'a Value) -> Option<
 impl VectorcraftApp {
     /// Run a UI or engine command by id. The single entry point for every frontend path.
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+        crate::python::observe_session(&self.session);
         // A file dialog it shows off the UI thread runs it again with the path picked.
         let result = if self.picks.is_entry_free() {
             let entry = picks::Entry::Command(id.to_string(), params.clone());
@@ -22,6 +24,8 @@ impl VectorcraftApp {
         } else {
             self.run_now(id, params)
         };
+        #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+        crate::python::observe_session(&self.session);
         placing::settle_swatch_paste(self);
         result
     }
@@ -41,7 +45,7 @@ impl VectorcraftApp {
             return r;
         }
         let mut params = params;
-        // Paste in place, in front and in back (#693), Select › All on Active Artboard (#1006), and Align,
+        // Paste in place, in front and in back (#693), Select > All on Active Artboard (#1006), and Align,
         // Distribute Objects and Distribute Spacing with Align to Artboard, and Edit Symbol from the Symbols
         // panel act on the active artboard, the view's, which the app passes as `artboard`. A batch passes
         // it on to those steps.
@@ -76,7 +80,7 @@ impl VectorcraftApp {
                 }
             }
         }
-        // Object › Artboards › Fit to Artwork Bounds resizes the selected artboards (the Artboard
+        // Object > Artboards > Fit to Artwork Bounds resizes the selected artboards (the Artboard
         // tool's, else the active one), which the app passes as its `indices`, and Fit to Selected
         // Art resizes the active artboard, which the app passes as its `index`.
         if vectorcraft_engine::FIT_ACTIVE_ARTBOARD.contains(&id)
@@ -145,7 +149,7 @@ impl VectorcraftApp {
             self.publish_clipboard();
         }
         self.sync_views();
-        // File › Revert replaces the document in its tab, keeps the tab's view and starts the tool afresh.
+        // File > Revert replaces the document in its tab, keeps the tab's view and starts the tool afresh.
         self.follow_artboard_tool(artboards);
         match &r {
             Err(e) => self.ui.status = e.clone(),

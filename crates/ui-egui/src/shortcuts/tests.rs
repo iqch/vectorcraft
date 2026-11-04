@@ -84,7 +84,7 @@ fn option_and_altgr_still_type_but_cmd_and_ctrl_chords_do_not() {
     assert!(is_shortcut_chord(M::CTRL));
     assert!(!is_shortcut_chord(M::NONE));
     assert!(!is_shortcut_chord(M::SHIFT));
-    assert!(!is_shortcut_chord(M::ALT), "Option+key types é, ø on macOS");
+    assert!(!is_shortcut_chord(M::ALT), "Option+key types �, o on macOS");
     assert!(!is_shortcut_chord(M::CTRL | M::ALT), "AltGr types @ on a German keyboard");
 }
 
@@ -105,13 +105,13 @@ fn text_and_layers(app: &mut VectorcraftApp, id: u64) -> (String, usize) {
 }
 
 /// While the Type tool edits text, a character typed with AltGr (Ctrl+Alt in Firefox on
-/// Windows) is typed and runs no command: not New Layer Options… (Cmd+Alt+L), Reset Tracking
+/// Windows) is typed and runs no command: not New Layer Options. (Cmd+Alt+L), Reset Tracking
 /// (Cmd+Alt+Q), Export for Screens (Cmd+Alt+E), Select All on Active Artboard (Cmd+Alt+A) or
 /// Undo (Cmd+Z).
 #[test]
 fn altgr_characters_typed_in_text_run_no_command() {
     let mut wrong = vec![];
-    for (key, typed) in [(Key::L, "ł"), (Key::Q, "@"), (Key::E, "€"), (Key::A, "ą"), (Key::Z, "ż")] {
+    for (key, typed) in [(Key::L, "l"), (Key::Q, "@"), (Key::E, "?"), (Key::A, "a"), (Key::Z, "z")] {
         let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
         app.session.execute("file.new", &json!({"width": 200, "height": 200})).unwrap();
         app.session.execute("shape.rectangle", &json!({"x": 10, "y": 10, "width": 20, "height": 20})).unwrap();
@@ -144,7 +144,7 @@ fn command_key() -> Modifiers {
 
 /// Ctrl and Ctrl+Alt chords (Cmd and Cmd+Alt on a Mac) that type no text still run their
 /// commands while the Type tool edits, and with the Selection tool a Ctrl+Alt press runs its
-/// chord as before. Ctrl+L is New Layer, and Ctrl+Alt+L is New Layer Options…, which opens
+/// chord as before. Ctrl+L is New Layer, and Ctrl+Alt+L is New Layer Options., which opens
 /// Layer Options for a new layer.
 #[test]
 fn ctrl_alt_chords_without_typed_text_still_run() {
@@ -165,14 +165,14 @@ fn ctrl_alt_chords_without_typed_text_still_run() {
     app.session.apply_actions(vec![vectorcraft_tools::Action::Notify("text.editNew".into())]).unwrap();
     assert!(app.session.tool_wants_text());
     frame(&mut app, press(Key::L, m | Modifiers::ALT));
-    assert!(new_layer_options(&app), "Ctrl+Alt+L with no text typed while editing: New Layer Options…");
+    assert!(new_layer_options(&app), "Ctrl+Alt+L with no text typed while editing: New Layer Options.");
     assert_eq!(text_and_layers(&mut app, id), ("Hi".into(), layers + 1), "no layer is added until OK");
     crate::dialogs::cancel(&mut app);
     app.select_tool("selection");
     let mut typed = press(Key::L, m | Modifiers::ALT);
-    typed.push(egui::Event::Text("ł".into()));
+    typed.push(egui::Event::Text("l".into()));
     frame(&mut app, typed);
-    assert!(new_layer_options(&app), "Selection tool: Ctrl+Alt+L runs New Layer Options… as before");
+    assert!(new_layer_options(&app), "Selection tool: Ctrl+Alt+L runs New Layer Options. as before");
     assert_eq!(text_and_layers(&mut app, id), ("Hi".into(), layers + 1), "no layer is added until OK");
 }
 
@@ -193,7 +193,7 @@ fn presses_the_keymap_binds_run_a_shortcut() {
         ("+", "NumpadAdd", cmd),
         ("-", "Minus", cmd),
         ("0", "Digit0", cmd),
-        ("º", "Digit0", cmd | alt),
+        ("�", "Digit0", cmd | alt),
         ("z", "KeyZ", cmd),
         ("Z", "KeyZ", cmd | shift),
         ("[", "BracketLeft", cmd),
@@ -226,7 +226,7 @@ fn presses_follow_the_users_shortcuts() {
 }
 
 /// A user's shortcut for a command whose menu bar item gives params runs what a click on that item
-/// runs: Clean Up…, Print Ink Fixes… and Find and Replace… open their dialogs instead of running
+/// runs: Clean Up., Print Ink Fixes. and Find and Replace. open their dialogs instead of running
 /// without the values the dialog asks for.
 #[test]
 fn a_shortcut_runs_what_its_menu_item_runs() {
@@ -245,7 +245,7 @@ fn a_shortcut_runs_what_its_menu_item_runs() {
     }
 }
 
-/// #2094: Cmd+Shift+O is Type › Create Outlines (not File › Open's Cmd+O, not the Artboard
+/// #2094: Cmd+Shift+O is Type > Create Outlines (not File > Open's Cmd+O, not the Artboard
 /// tool's Shift+O), with the Selection tool or while the Type tool edits the text.
 #[test]
 fn cmd_shift_o_creates_outlines() {
@@ -270,7 +270,7 @@ fn cmd_shift_o_creates_outlines() {
     assert!(!is_text(&app, id), "Selection tool: the chord outlines the text");
     assert_eq!(group_kids(&app), 2, "H and i");
     assert_ne!(app.session.tool_id(), "artboard", "not the Artboard tool's Shift+O");
-    assert!(app.ui.dialog.is_none(), "not File › Open");
+    assert!(app.ui.dialog.is_none(), "not File > Open");
     // While the Type tool edits, the same chord outlines; a Text event with Cmd held must not type.
     let id = app.session.execute("text.create", &json!({"x": 20, "y": 80, "text": "Yo"})).unwrap()["id"].as_u64().unwrap();
     app.select_tool("type");
@@ -279,10 +279,10 @@ fn cmd_shift_o_creates_outlines() {
     frame(&mut app, vec![egui::Event::ModifiersChanged(cmd_shift), chord, egui::Event::Text("o".into())]);
     assert!(!is_text(&app, id), "Type tool: the chord outlines the text being edited");
     assert_eq!(group_kids(&app), 2, "Yo only: the stray Text with Cmd was not typed");
-    assert!(app.ui.dialog.is_none(), "not File › Open while typing");
+    assert!(app.ui.dialog.is_none(), "not File > Open while typing");
 }
 
-/// Cmd+Alt+Shift+3 is Object › Hide › Unselected Artwork: it hides the object that is not
+/// Cmd+Alt+Shift+3 is Object > Hide > Unselected Artwork: it hides the object that is not
 /// selected. Cmd+Alt+3 still shows all, and Cmd+3 still hides the selection. In isolation mode
 /// the shortcut hides unselected members of the isolated group.
 #[test]
@@ -393,7 +393,7 @@ fn cmd_alt_shift_2_locks_unselected_artwork() {
     assert_eq!(locked(&app), [false, true], "unselected member locks in isolation mode");
 }
 
-/// Cmd+Shift+B while the Type tool edits text is Type › Bold, not Hide Bounding Box (#724).
+/// Cmd+Shift+B while the Type tool edits text is Type > Bold, not Hide Bounding Box (#724).
 #[test]
 fn cmd_shift_b_while_typing_is_bold_not_the_bounding_box() {
     let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
@@ -737,7 +737,7 @@ fn shift_tab_hides_the_panels_but_not_the_toolbar_or_the_control_bar() {
 }
 
 /// The second Tab shows again only the bars the first Tab hid: a Control bar that was off stays
-/// off, and a toolbar hidden with Window › Tools stays hidden, after a restart too. Shift+Tab
+/// off, and a toolbar hidden with Window > Tools stays hidden, after a restart too. Shift+Tab
 /// between two Tabs, and Tab between two Shift+Tabs, leave a state the same key goes back from.
 /// After a switch of workspace, Tab hides and shows that workspace's bars.
 #[test]
@@ -767,7 +767,7 @@ fn tab_shows_again_only_the_bars_it_hid() {
     assert_eq!(tab(&mut app, Modifiers::NONE), (true, true, false), "the second Tab leaves the Control bar off");
     app.run("window.toolbar", json!({})).unwrap();
     assert_eq!(tab(&mut app, Modifiers::NONE), (false, false, false));
-    assert_eq!(tab(&mut app, Modifiers::NONE), (true, false, false), "a toolbar hidden with Window › Tools stays hidden");
+    assert_eq!(tab(&mut app, Modifiers::NONE), (true, false, false), "a toolbar hidden with Window > Tools stays hidden");
     app.run("window.toolbar", json!({})).unwrap();
     // Hidden by Tab when the app quits: the next Tab after a restart shows the same bars.
     assert_eq!(tab(&mut app, Modifiers::NONE), (false, false, false));
@@ -837,7 +837,7 @@ fn copy_and_paste_events_use_the_system_clipboard() {
     assert_eq!(app.session.doc().unwrap().doc.layers[0].children().unwrap().len(), 8);
 }
 
-/// While a grid is dragged out, ↑/↓ change its rows and ←/→ its columns.
+/// While a grid is dragged out, / change its rows and / its columns.
 #[test]
 fn arrows_while_dragging_a_grid_change_its_rows_and_columns() {
     use vectorcraft_tools::{PointerEvent, PointerKind};
@@ -1591,7 +1591,7 @@ fn alt_arrows_step_selected_type_object() {
 }
 
 /// #793: with a layout without Latin letters the one-key shortcuts go by the key's position:
-/// the P key typing Persian `ح` chooses the Pen, the V key typing Russian `м` the Selection
+/// the P key typing Persian `?` chooses the Pen, the V key typing Russian `?` the Selection
 /// tool. A Latin layout keeps the letter typed: AZERTY's A (the Q key's place) is A.
 #[test]
 fn one_key_shortcuts_follow_the_key_on_layouts_without_latin_letters() {
@@ -1603,9 +1603,9 @@ fn one_key_shortcuts_follow_the_key_on_layouts_without_latin_letters() {
             egui::Event::Text(text.into()),
         ]
     };
-    frame(&mut app, typed(Key::P, Key::P, "ح"));
+    frame(&mut app, typed(Key::P, Key::P, "?"));
     assert_eq!(app.session.tool_id(), "pen");
-    frame(&mut app, typed(Key::V, Key::V, "м"));
+    frame(&mut app, typed(Key::V, Key::V, "?"));
     assert_eq!(app.session.tool_id(), "selection");
     frame(&mut app, typed(Key::A, Key::Q, "a"));
     assert_eq!(app.session.tool_id(), "directSelection", "AZERTY: the letter typed");
@@ -1620,26 +1620,26 @@ fn one_key_shortcuts_use_the_key_of_the_same_keystroke_in_either_order() {
     app.session.execute("file.new", &json!({"width": 200, "height": 200})).unwrap();
     let press = |key| egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: Modifiers::NONE };
     let text = |t: &str| egui::Event::Text(t.into());
-    frame(&mut app, vec![text("з"), press(Key::P)]);
+    frame(&mut app, vec![text("?"), press(Key::P)]);
     assert_eq!(app.session.tool_id(), "pen", "text before its key");
-    frame(&mut app, vec![text("м"), press(Key::V), text("з"), press(Key::P)]);
+    frame(&mut app, vec![text("?"), press(Key::V), text("?"), press(Key::P)]);
     assert_eq!(app.session.tool_id(), "pen", "the second text uses the second key");
     app.select_tool("pen");
-    frame(&mut app, vec![press(Key::P), text("з"), press(Key::V), text("м")]);
+    frame(&mut app, vec![press(Key::P), text("?"), press(Key::V), text("?")]);
     assert_eq!(app.session.tool_id(), "selection", "key before its text");
     // A text with no key press of its own right before a desktop keystroke leaves that press to
     // the keystroke's text.
-    assert_eq!(typing_presses(&[text("p"), press(Key::V), text("м")]), [None, None, Some(1)]);
-    frame(&mut app, vec![text("p"), press(Key::V), text("м")]);
+    assert_eq!(typing_presses(&[text("p"), press(Key::V), text("?")]), [None, None, Some(1)]);
+    frame(&mut app, vec![text("p"), press(Key::V), text("?")]);
     assert_eq!(app.session.tool_id(), "selection", "the text after the key uses it");
     // A modifier key press does not type text, so the web text after Shift uses the key after it.
-    assert_eq!(typing_presses(&[press(Key::ShiftLeft), text("З"), press(Key::P)]), [None, Some(2), None]);
+    assert_eq!(typing_presses(&[press(Key::ShiftLeft), text("?"), press(Key::P)]), [None, Some(2), None]);
     let names = |events: &[egui::Event]| -> Vec<String> {
         shortcut_presses(events, Modifiers::NONE).into_iter().filter_map(|(n, _)| n.into_iter().next()).collect()
     };
-    let web = names(&[text("м"), press(Key::V), text("з"), press(Key::P)]);
+    let web = names(&[text("?"), press(Key::V), text("?"), press(Key::P)]);
     assert_eq!(web, ["V", "V", "P", "P"], "each text tries its own key's name first");
-    let desktop = names(&[press(Key::V), text("м"), press(Key::P), text("з")]);
+    let desktop = names(&[press(Key::V), text("?"), press(Key::P), text("?")]);
     assert_eq!(desktop, ["V", "V", "P", "P"]);
 }
 
@@ -1731,7 +1731,7 @@ fn e_reaches_a_dragged_marquee_once_per_press() {
     let twice = vec![e(Key::E, false, Modifiers::NONE), up, e(Key::E, false, Modifiers::NONE)];
     assert_eq!(marquee(twice), vec![inside.clone(), touched.clone()], "pressed twice: what it touches");
     // A Russian layout: egui-winit reports the key at E's position, and the text it types.
-    assert_eq!(marquee(vec![e(Key::E, false, Modifiers::NONE), egui::Event::Text("у".into())]), vec![inside.clone()]);
+    assert_eq!(marquee(vec![e(Key::E, false, Modifiers::NONE), egui::Event::Text("?".into())]), vec![inside.clone()]);
     assert_eq!(marquee(vec![e(Key::E, false, Modifiers::COMMAND)]), vec![inside, touched], "Cmd+E is not E");
     assert_eq!(letter_of(Key::E), Some('e'));
     assert_eq!(letter_of(Key::Num1), None);
@@ -1837,7 +1837,7 @@ fn a_shortcut_on_the_backtick_key_runs_on_every_layout() {
         app.session.execute("select.set", &json!({"ids": [id]})).unwrap();
         assert_eq!(count(&app), 1);
         frame(&mut app, vec![press.clone(), egui::Event::Text(typed.into())]);
-        assert_eq!(count(&app), 0, "the key typing {typed} runs Edit › Clear");
+        assert_eq!(count(&app), 0, "the key typing {typed} runs Edit > Clear");
     }
     // A character no key names, typed by a key with no shortcut, runs nothing.
     let id = app.session.execute("shape.rectangle", &json!({"x": 10, "y": 10, "width": 20, "height": 20})).unwrap()["id"].clone();
@@ -1875,7 +1875,7 @@ fn a_shortcut_on_the_iso_key_next_to_left_shift_records_and_runs() {
         modifiers: Modifiers::NONE,
     };
     frame(&mut app, vec![press, egui::Event::Text("<".into())]);
-    assert_eq!(count(&app), 0, "the key next to left Shift runs Edit › Clear");
+    assert_eq!(count(&app), 0, "the key next to left Shift runs Edit > Clear");
 }
 
 /// eframe's web build with no text field focused sends the text before its key: the key after
@@ -1977,7 +1977,7 @@ fn ime_delete_surrounding_bytes_edits_the_type_tool_once() {
     app.session.select_tool("type", v).unwrap();
     app.session.pointer(&PointerEvent::new(PointerKind::Down, 100.0, 100.0), v).unwrap();
     app.session.pointer(&PointerEvent::new(PointerKind::Up, 100.0, 100.0), v).unwrap();
-    app.session.tool_text("Héllo", v).unwrap();
+    app.session.tool_text("H�llo", v).unwrap();
     let ctx = egui::Context::default();
     // Fonts install on the first logic pass and are ready on the second.
     for _ in 0..2 {
@@ -1998,7 +1998,7 @@ fn ime_delete_surrounding_bytes_edits_the_type_tool_once() {
             }
         });
     }
-    assert_eq!(text, "Héy");
+    assert_eq!(text, "H�y");
     assert!(app.session.tool_wants_text(), "editing continues after the replacement");
 }
 
@@ -2063,13 +2063,56 @@ fn all_registered_shortcuts_parse() {
     }
 }
 
+#[test]
+fn nurbs_c_takes_priority_over_cut_tool() {
+    use vectorcraft_doc::{LiveShape, NodeId, NodeKind};
+    let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
+    app.session.execute("file.new", &json!({"width": 500, "height": 500})).unwrap();
+    let v = app
+        .session
+        .execute(
+            "nurbs.create",
+            &json!({"controls": [
+                {"x":20,"y":80}, {"x":100,"y":200}, {"x":220,"y":30}, {"x":300,"y":180}
+            ]}),
+        )
+        .unwrap();
+    let id = NodeId(v["id"].as_u64().unwrap());
+    app.select_tool("nurbs");
+    let periodic = |app: &VectorcraftApp| {
+        let NodeKind::Path { live: Some(live), .. } = &app.session.doc().unwrap().doc.node(id).unwrap().kind else { panic!("path") };
+        let LiveShape::Nurbs { curve, .. } = &**live else { panic!("NURBS") };
+        curve.is_periodic()
+    };
+    let ctx = egui::Context::default();
+    let frame = |app: &mut VectorcraftApp, events: Vec<egui::Event>| {
+        let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            handle(app, ui.ctx());
+            app.logic(ui.ctx());
+        });
+        out.textures_delta.clear();
+    };
+    let press = |repeat| egui::Event::Key { key: Key::C, physical_key: Some(Key::C), pressed: true, repeat, modifiers: Modifiers::NONE };
+    frame(&mut app, vec![press(false), egui::Event::Text("c".into())]);
+    assert_eq!(app.session.tool_id(), "nurbs");
+    assert!(periodic(&app));
+    frame(&mut app, vec![press(true), egui::Event::Text("c".into())]);
+    assert!(periodic(&app), "holding C must not toggle repeatedly");
+    frame(&mut app, vec![egui::Event::Key { key: Key::C, physical_key: Some(Key::C), pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
+    frame(&mut app, vec![press(false), egui::Event::Text("?".into())]);
+    assert_eq!(app.session.tool_id(), "nurbs");
+    assert!(!periodic(&app), "Russian layout uses physical C");
+    frame(&mut app, vec![egui::Event::Text("v".into())]);
+    assert_eq!(app.session.tool_id(), "selection", "unclaimed letters still switch tools");
+}
+
 /// #3296: each Effect menu item can be given a shortcut of its own (`effect:<id>`): the editor
 /// lists it under its menu path, the menu shows the shortcut, and pressing it opens that effect's
 /// dialog for the selection.
 #[test]
 fn an_effect_menu_item_takes_a_shortcut_of_its_own() {
     let entry = crate::shortcut_editor::entries().iter().find(|e| e.key == "effect:distort.transform").expect("Transform is listed");
-    assert_eq!(entry.group, "Effect › Distort & Transform");
+    assert_eq!(entry.group, "Effect > Distort & Transform");
     assert_eq!(crate::keymap::command_of("effect:distort.transform").id, "effect.dialog");
     let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
     app.session.execute("file.new", &json!({"width": 200, "height": 200})).unwrap();
@@ -2134,7 +2177,7 @@ fn a_plain_up_nudges_unless_a_corner_widget_is_pressed() {
     frame(&mut app, press(Key::ArrowUp, Modifiers::NONE));
     let ((x1, y1), kind1) = state(&app);
     assert_eq!(x1, x, "no sideways move");
-    assert!((y1 - y).abs() > 0.5, "a plain Up nudges the rectangle: {y} → {y1}");
+    assert!((y1 - y).abs() > 0.5, "a plain Up nudges the rectangle: {y}  {y1}");
     assert_eq!(kind1, kind, "and leaves its corners alone");
     // Press a corner widget: now Up steps the corner kind and the rectangle stays put.
     let view = app.view_info();
@@ -2149,7 +2192,7 @@ fn a_plain_up_nudges_unless_a_corner_widget_is_pressed() {
     assert_eq!(kind2, CornerKind::InvertedRound, "Up stepped the kind");
 }
 
-/// #5218: the status bar navigator's four buttons are commands of their own, listed in Edit ›
+/// #5218: the status bar navigator's four buttons are commands of their own, listed in Edit >
 /// Keyboard Shortcuts without a default key, so a user can give them one (Page Up and Page Down
 /// here) and step through the artboards from the keyboard.
 #[test]

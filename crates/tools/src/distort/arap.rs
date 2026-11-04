@@ -104,7 +104,7 @@ pub struct Mesh {
     pub verts: Vec<Point>,
     pub tris: Vec<[usize; 3]>,
     origin: Point,
-    cell: f64,
+    pub(super) cell: f64,
     nx: usize,
     ny: usize,
     /// Per grid cell: its two triangles (None = cell not part of the mesh).
@@ -204,7 +204,7 @@ impl Mesh {
     }
 
     /// Band width (in vertices) of the vertex adjacency.
-    fn vertex_band(&self) -> usize {
+    pub(super) fn vertex_band(&self) -> usize {
         self.tris.iter().filter_map(|t| Some(t.iter().max()? - t.iter().min()?)).max().unwrap_or(0)
     }
 
@@ -415,7 +415,7 @@ impl Pin {
 
     /// The soft constraints this pin puts on the mesh: the pin itself and, when its rotation is
     /// held, two points a cell away along the rest axes, turned by the angle around the target.
-    fn constraints(&self, reach: f64) -> impl Iterator<Item = (Point, Point)> + use<> {
+    pub(super) fn constraints(&self, reach: f64) -> impl Iterator<Item = (Point, Point)> + use<> {
         let frame = self.angle.map(|a| {
             let (s, c) = a.sin_cos();
             [Vec2::new(reach, 0.0), Vec2::new(0.0, reach)].map(|d| (self.rest + d, self.target + Vec2::new(d.x * c - d.y * s, d.x * s + d.y * c)))

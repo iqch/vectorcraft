@@ -102,6 +102,10 @@ impl VectorcraftApp {
             clipboard_publishing: Default::default(),
             pending_url: None,
             control_rx: None,
+            automation_rt: Default::default(),
+            hydra_rt: Default::default(),
+            remove_background_rt: Default::default(),
+            pose_extract_rt: Default::default(),
             pending_screenshots: vec![],
             queued_screenshots: vec![],
             screenshot_token: 0,
@@ -306,6 +310,12 @@ impl VectorcraftApp {
         background::poll(self);
         screen_color::poll(self, ctx);
         opening::poll(self);
+        crate::automation_ui::remember_context(self, ctx);
+        crate::hydra::poll(self, ctx);
+        crate::remove_background::poll(self, ctx);
+        crate::pose_extract::poll(self, ctx);
+        #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+        crate::python::tick(self, ctx);
         plugin_runs::poll(self);
         trace_runs::poll(self);
         placing::poll(self);
@@ -475,6 +485,9 @@ impl VectorcraftApp {
                 self.ui_setup(&ctx);
                 self.handle_input_once(&ctx);
                 self.ui_frame(ui);
+                crate::hydra::show(self, &ctx);
+                crate::remove_background::show(self, &ctx);
+                crate::pose_extract::show(self, &ctx);
             })
         }) {
             self.picks.recover();
@@ -556,6 +569,13 @@ impl VectorcraftApp {
         // A pass egui will discard and rerun is not a presented frame: it must not become the
         // frame-time sample, and it must not issue a capture of what it drew.
         if !ctx.will_discard() {
+            #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+            {
+                if crate::python::ready() {
+                    ctx.request_repaint();
+                }
+                crate::python::show_log(&ctx);
+            }
             self.perf.frame_ms = now_ms() - t0;
             self.issue_screenshots(&ctx);
         }

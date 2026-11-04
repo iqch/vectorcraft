@@ -13,9 +13,9 @@ pub struct NodeExtras {
     /// Image Trace object: `{preset, params, view?}` it was traced with (the Image Trace panel shows
     /// them; `view` is its [`crate::TraceView`] id, absent for the tracing result).
     pub trace: Option<Box<serde_json::Value>>,
-    /// Object → Text Wrap: area type below this object (in the same layer) flows around it.
+    /// Object  Text Wrap: area type below this object (in the same layer) flows around it.
     pub wrap: Option<crate::text::TextWrap>,
-    /// Graph object: the group's children are generated from this spec (Object → Graph).
+    /// Graph object: the group's children are generated from this spec (Object  Graph).
     pub graph: Option<Box<crate::graph::GraphSpec>>,
     /// Index of the graph series this generated group belongs to. Axes, the legend and other
     /// children leave it unset, so a series named "Legend" or "Axes" is not mistaken for them.
@@ -24,7 +24,7 @@ pub struct NodeExtras {
     /// the placed gradients in it with the outlines.
     pub type_outlines: bool,
     /// An image drawn without smoothing: each pixel of the picture takes the color of the image
-    /// pixel nearest to it (an envelope's distorted image with Envelope Options › Anti-Alias off).
+    /// pixel nearest to it (an envelope's distorted image with Envelope Options > Anti-Alias off).
     pub pixelated: bool,
     /// Editable Shaper composition; the original art is retained in its source child.
     pub shaper: Option<Box<crate::shaper::ShaperSpec>>,
@@ -33,32 +33,40 @@ pub struct NodeExtras {
     pub graphic_style: Option<u32>,
     /// Attributes panel: centre point display, image map, URL and note (`None`: all defaults).
     pub attrs: Option<Box<ObjectAttributes>>,
-    /// Object → Slice → Make: the object is an object slice (its slice follows its bounds) with
+    /// Object  Slice  Make: the object is an object slice (its slice follows its bounds) with
     /// these options.
     pub slice: Option<Box<crate::SliceOptions>>,
-    /// Object › Perspective: the perspective grid plane the object is attached to.
+    /// Object > Perspective: the perspective grid plane the object is attached to.
     pub perspective: Option<Box<crate::PerspectiveAttachment>>,
     /// Dimension object: the live measurement it draws; its ordinary group children hold its
-    /// exportable appearance (Object › Dimensions, the Dimension tool).
+    /// exportable appearance (Object > Dimensions, the Dimension tool).
     pub dimension: Option<Box<crate::dimension::Dimension>>,
-    /// Object › Intertwine: as a member of an Intertwine group, the area (document coordinates,
+    /// Object > Intertwine: as a member of an Intertwine group, the area (document coordinates,
     /// filled non-zero) where this object is drawn over the group's other members.
     pub intertwine: Option<Box<PathData>>,
-    /// Object › Intertwine: as a member of an Intertwine group, the areas (document coordinates,
+    /// Object > Intertwine: as a member of an Intertwine group, the areas (document coordinates,
     /// filled non-zero) where this object is drawn over members that are themselves drawn over
     /// others there. Item `k` is the area of tier `k + 2`; [`NodeExtras::intertwine`] is tier 1
     /// (see [`crate::intertwine`]).
     pub intertwine_tiers: Vec<PathData>,
-    /// Live Paint group: its Gap Options (Object › Live Paint › Gap Options; `None`: the defaults).
+    /// Live Paint group: its Gap Options (Object > Live Paint > Gap Options; `None`: the defaults).
     pub live_paint_gaps: Option<Box<crate::live_paint::GapOptions>>,
-    /// Object › Objects on Path: the group's path and the objects attached to it (see
+    /// Object > Objects on Path: the group's path and the objects attached to it (see
     /// [`crate::objects_on_path`]).
     pub objects_on_path: Option<Box<crate::objects_on_path::ObjectsOnPath>>,
+    /// Linked periodic NURBS distance fill; path and mask are derived caches.
+    pub nurbs_region: Option<Box<crate::nurbs_region::Region>>,
+    /// Point-based art bound to a NURBS curve through source-linked phases.
+    pub nurbs_debris: Option<Box<crate::nurbs_debris::Debris>>,
+    /// Editable NURBS boundaries, planar faces and linked materials.
+    pub nurbs_areas: Option<Box<crate::nurbs_areas::Areas>>,
+    pub pose: Option<Box<crate::pose::Pose>>,
+    pub sdf_meta: Option<Box<crate::sdf_meta::Composition>>,
     /// A grayscale or 1-bit image's fill color (`paint.setFill` on the image): a solid paint that
     /// colorizes it. Each pixel is drawn in this color, as opaque as the pixel is dark, so white
     /// pixels are transparent. `None`: the image shows its own pixels.
     pub colorize: Option<Box<vectorcraft_color::Paint>>,
-    /// Pathfinder panel › Make Compound Shape: this group is a compound shape
+    /// Pathfinder panel > Make Compound Shape: this group is a compound shape
     /// ([`Node::is_compound_shape`], [`crate::compound_shape`]).
     pub compound_shape: bool,
     /// As a member of a compound shape, how this object combines with the members below it.
@@ -87,6 +95,11 @@ pub(super) static NO_EXTRAS: NodeExtras = NodeExtras {
     intertwine_tiers: Vec::new(),
     live_paint_gaps: None,
     objects_on_path: None,
+    nurbs_region: None,
+    nurbs_debris: None,
+    nurbs_areas: None,
+    pose: None,
+    sdf_meta: None,
     colorize: None,
     compound_shape: false,
     shape_mode: crate::ShapeMode::Add,

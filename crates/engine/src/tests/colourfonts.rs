@@ -213,17 +213,17 @@ fn expand_appearance_keeps_the_emoji_of_type_with_effects() {
     vectorcraft_testkit::invariants::check_document(d).unwrap();
 }
 
-/// Emoji type in a warp envelope: SVG export writes each emoji's pixels once for all the warp's
-/// pieces, and Object › Expand takes them into the document.
+/// Emoji type in a warp envelope: SVG export writes the image once, and Object > Expand
+/// adopts the warped raster without painting translucent mesh seams more than once.
 #[test]
 fn an_envelope_shares_and_expands_the_emoji_of_its_type() {
     let _fonts = crate::adding_fonts();
-    use vectorcraft_text::test_fonts::{COLOUR_CHAR, colour_bitmap_family, colour_bitmap_font};
-    vectorcraft_text::FontDb::global().add_font(colour_bitmap_font(false).unwrap());
+    use vectorcraft_text::test_fonts::{COLOUR_CHAR, COLOUR_PPEM, colour_bitmap_font_named, solid_png};
+    let family = "Envelope Alpha Emoji";
+    let source = solid_png(COLOUR_PPEM.into(), [255, 0, 0, 128]);
+    vectorcraft_text::FontDb::global().add_font(colour_bitmap_font_named(false, &source, family).unwrap());
     let mut s = session();
-    let r = s
-        .execute("text.create", &json!({"x": 10, "y": 50, "text": COLOUR_CHAR.to_string(), "size": 32, "font": colour_bitmap_family(false)}))
-        .unwrap();
+    let r = s.execute("text.create", &json!({"x": 10, "y": 50, "text": COLOUR_CHAR.to_string(), "size": 32, "font": family})).unwrap();
     s.execute("select.set", &json!({"ids": [r["id"]]})).unwrap();
     let e = NodeId(s.execute("object.envelope.makeWithWarp", &json!({"style": "arch", "bend": 50})).unwrap()["id"].as_u64().unwrap());
     let svg = vectorcraft_svg::export_full(&s.doc().unwrap().doc, &Default::default(), None).svg;
@@ -236,8 +236,14 @@ fn an_envelope_shares_and_expands_the_emoji_of_its_type() {
         }
     });
     let d = &s.doc().unwrap().doc;
-    assert!(images.len() > 1, "the warp's pieces");
+    assert_eq!(images.len(), 1, "the mesh is sampled into one raster");
     assert!(images.iter().all(|im| im.pixels.is_none() && d.images.contains_key(&im.key)), "the document holds them");
+    let image = &images[0];
+    let pixels = image::load_from_memory(&d.image_blob(image).unwrap().bytes).unwrap().to_rgba8();
+    assert_eq!(pixels.dimensions(), (image.width, image.height));
+    assert!(pixels.pixels().any(|p| p.0[3] == 0), "the warped boundary leaves transparent corners");
+    assert!(pixels.pixels().any(|p| p.0 == [255, 0, 0, 128]), "the emoji keeps its colour and opacity");
+    assert!(pixels.pixels().all(|p| p.0[3] <= 128), "neighbouring triangles never accumulate alpha");
     vectorcraft_testkit::invariants::check_document(d).unwrap();
 }
 

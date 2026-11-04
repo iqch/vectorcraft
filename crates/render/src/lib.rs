@@ -19,6 +19,11 @@ pub use images::{image_cached, keep_decoded_image};
 mod ink;
 mod live;
 mod lru;
+mod nurbs_color;
+#[cfg(test)]
+mod nurbs_debris_tests;
+#[cfg(test)]
+mod nurbs_region_tests;
 mod paint;
 pub use paint::{decode_failures, image_decodes, reduced_size};
 mod pattern;
@@ -109,6 +114,7 @@ pub struct Renderer {
     brushes: brush_fx::BrushCache,
     /// Evaluated blends/envelopes and tessellated meshes.
     live: live::LiveCache,
+    color_strips: nurbs_color::StripCache,
     /// Blurred, tinted drop shadow / outer glow rasters per object and effect (see `fx`).
     shadows: PtrMap<(usize, usize, Ink), fx::ShadowEntry>,
     /// Objects' content run through Photoshop-style effects, per object and content slot (see

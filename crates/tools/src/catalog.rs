@@ -31,6 +31,8 @@ pub const TOOL_GROUPS: &[&[ToolInfo]] = &[
         t("deleteAnchor", "Delete Anchor Point Tool", Some("-"), "tool-pen-delete"),
         t("anchorPoint", "Anchor Point Tool", Some("Shift+C"), "tool-anchor"),
     ],
+    &[t("nurbsCreate", "Create NURBS Tool", None, "tool-nurbs")],
+    &[t("nurbs", "Edit NURBS Tool", None, "tool-nurbs-edit")],
     &[t("curvature", "Curvature Tool", Some("Shift+~"), "tool-curvature")],
     &[
         t("type", "Type Tool", Some("T"), "tool-type"),
@@ -88,7 +90,11 @@ pub const TOOL_GROUPS: &[&[ToolInfo]] = &[
         t("crystallize", "Crystallize Tool", None, "tool-crystallize"),
         t("wrinkle", "Wrinkle Tool", None, "tool-wrinkle"),
     ],
-    &[t("freeTransform", "Free Transform Tool", Some("E"), "tool-free-transform"), t("puppetWarp", "Puppet Warp Tool", None, "tool-puppet")],
+    &[
+        t("freeTransform", "Free Transform Tool", Some("E"), "tool-free-transform"),
+        t("puppetWarp", "Puppet Warp Tool", None, "tool-puppet"),
+        t("poseEdit", "Edit Pose Tool", None, "tool-puppet"),
+    ],
     &[
         t("shapeBuilder", "Shape Builder Tool", Some("Shift+M"), "tool-shape-builder"),
         t("livePaintBucket", "Live Paint Bucket", Some("K"), "tool-bucket"),

@@ -316,7 +316,22 @@ pub(super) fn row(ui: &mut Ui, view: &View, item: &Row, out: &mut Out) {
             } else {
                 painted_name(n, &n.display_name(), crate::i18n::current())
             };
-            let text = painter.text(egui::pos2(x, r.center().y), egui::Align2::LEFT_CENTER, shown, font, if item.dim { t.text_dim } else { t.text });
+            let problem = n
+                .extras()
+                .nurbs_region
+                .as_deref()
+                .and_then(|region| region.problem(doc))
+                .or_else(|| n.extras().nurbs_debris.as_ref().and_then(|d| d.error.clone()));
+            let shown = if problem.is_some() { format!("⚠ {shown}") } else { shown };
+            if let Some(message) = &problem {
+                ui.interact(name_rect, ui.scope_id().with(("nurbs-region-problem", n.id.0)), Sense::hover()).on_hover_text(message);
+            }
+            let color = match (problem.is_some(), item.dim) {
+                (true, _) => ui.visuals().error_fg_color,
+                (false, true) => t.text_dim,
+                (false, false) => t.text,
+            };
+            let text = painter.text(egui::pos2(x, r.center().y), egui::Align2::LEFT_CENTER, shown, font, color);
             name_end = text.right();
             // A clipping path's name is underlined, a masked object's with a dashed line.
             if clip_path {

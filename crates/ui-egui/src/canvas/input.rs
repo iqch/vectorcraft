@@ -19,6 +19,18 @@ pub(super) fn handle_input(app: &mut VectorcraftApp, ui: &Ui, resp: &egui::Respo
     // double-taps) where it was seen last (#491).
     let at = hover.or_else(|| pointer.interact_pos().filter(|p| rect.contains(*p)));
     let view = app.view_info();
+    if !space
+        && resp.hovered()
+        && pointer.button_double_clicked(egui::PointerButton::Primary)
+        && let Some(point) = at.map(|p| xf.to_doc(p))
+        && crate::panels::nurbs::areas::double_click_outside(app, point)
+    {
+        drop_press(app, ui, view);
+        return;
+    }
+    if crate::panels::nurbs::areas::canvas(app, ui, pointer.primary_pressed() && resp.hovered(), at.map(|p| xf.to_doc(p)), space) {
+        return;
+    }
     let f = Pointing { resp, rect, pointer: &pointer, m, space, xf, v, view };
     touch_gestures(app, ui, rect, view);
     // Pressed and held still, a pen or a finger opens the context menu (egui's long touch): the

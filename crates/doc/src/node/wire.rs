@@ -5,6 +5,14 @@ use super::kind::NodeKind;
 use super::opacity::{Knockout, OpacityMask};
 use super::{Appearance, BlendMode, Deserialize, Node, PathData, Serialize, one, yes};
 
+fn read_pose<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Box<crate::pose::Pose>>, D::Error> {
+    let pose = Option::<Box<crate::pose::Pose>>::deserialize(d)?;
+    if let Some(pose) = &pose {
+        pose.validate().map_err(serde::de::Error::custom)?;
+    }
+    Ok(pose)
+}
+
 /// Field `name` of a [`Node`] written as `v`, or skipped. A function of its own, so the long field
 /// list stays one straight run of calls.
 fn write_field<S: serde::ser::SerializeStruct, T: Serialize + ?Sized>(st: &mut S, skip: bool, name: &'static str, v: &T) -> Result<(), S::Error> {
@@ -49,6 +57,11 @@ impl Serialize for Node {
             e.intertwine_tiers.is_empty(),
             e.live_paint_gaps.is_none(),
             e.objects_on_path.is_none(),
+            e.nurbs_region.is_none(),
+            e.nurbs_debris.is_none(),
+            e.nurbs_areas.is_none(),
+            e.pose.is_none(),
+            e.sdf_meta.is_none(),
             e.colorize.is_none(),
             is_default(&e.compound_shape),
             is_default(&e.shape_mode),
@@ -90,6 +103,11 @@ impl Serialize for Node {
         field!("intertwine_tiers", &e.intertwine_tiers);
         field!("live_paint_gaps", &e.live_paint_gaps);
         field!("objects_on_path", &e.objects_on_path);
+        field!("nurbs_region", &e.nurbs_region);
+        field!("nurbs_debris", &e.nurbs_debris);
+        field!("nurbs_areas", &e.nurbs_areas);
+        field!("pose", &e.pose);
+        field!("sdf_meta", &e.sdf_meta);
         field!("colorize", &e.colorize);
         field!("compound_shape", &e.compound_shape);
         field!("shape_mode", &e.shape_mode);
@@ -225,6 +243,16 @@ pub(super) struct NodeWire {
     #[serde(default)]
     objects_on_path: Option<Box<crate::objects_on_path::ObjectsOnPath>>,
     #[serde(default)]
+    nurbs_region: Option<Box<crate::nurbs_region::Region>>,
+    #[serde(default)]
+    nurbs_debris: Option<Box<crate::nurbs_debris::Debris>>,
+    #[serde(default)]
+    nurbs_areas: Option<Box<crate::nurbs_areas::Areas>>,
+    #[serde(default, deserialize_with = "read_pose")]
+    pose: Option<Box<crate::pose::Pose>>,
+    #[serde(default)]
+    sdf_meta: Option<Box<crate::sdf_meta::Composition>>,
+    #[serde(default)]
     colorize: Option<Box<vectorcraft_color::Paint>>,
     #[serde(default)]
     compound_shape: bool,
@@ -254,6 +282,11 @@ impl From<NodeWire> for Node {
             intertwine_tiers: w.intertwine_tiers,
             live_paint_gaps: w.live_paint_gaps,
             objects_on_path: w.objects_on_path,
+            nurbs_region: w.nurbs_region.filter(|_| matches!(&w.kind, NodeKind::Path { live: None, .. })),
+            nurbs_debris: w.nurbs_debris.filter(|_| matches!(&w.kind, NodeKind::Group { clip: false, .. })),
+            nurbs_areas: w.nurbs_areas.filter(|_| matches!(&w.kind, NodeKind::Group { clip: false, .. })),
+            pose: w.pose.filter(|_| matches!(&w.kind, NodeKind::Group { clip: false, .. })),
+            sdf_meta: w.sdf_meta.filter(|_| matches!(&w.kind, NodeKind::Group { clip: false, .. })),
             colorize: w.colorize,
             compound_shape: w.compound_shape,
             shape_mode: w.shape_mode,

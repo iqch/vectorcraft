@@ -34,9 +34,26 @@ pub fn menu_bar(app: &mut VectorcraftApp, ui: &mut egui::Ui) -> f32 {
         .ui(ui, |ui| {
             let mut titles = Vec::with_capacity(tree.len());
             for (title, items) in tree.iter() {
+                #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+                for title in crate::python::custom_roots(title) {
+                    let resp = ui.add(egui::Button::new(egui::RichText::new(&title).size(13.0).color(t.text)));
+                    if let Some(id) = crate::python::root_callback(&title) {
+                        if resp.clicked() {
+                            clicked = Some(("python.invoke".into(), serde_json::json!({"id":id})));
+                        }
+                    } else {
+                        egui::Popup::menu(&resp).show(|ui| crate::python::draw_items(ui, &[title], &mut clicked));
+                    }
+                    titles.push(resp);
+                }
                 let text = egui::RichText::new(tl!(title)).size(13.0).color(t.text);
                 let resp = ui.add(egui::Button::new(text));
-                egui::Popup::menu(&resp).show(|ui| menu_body(app, ui, items, &mut clicked));
+                egui::Popup::menu(&resp).show(|ui| {
+                    widgets::menu_scroll(ui, |ui| {
+                        ui.set_min_width(230.0);
+                        render_items_at(app, ui, items, true, &mut clicked, &[title.to_string()]);
+                    });
+                });
                 titles.push(resp);
             }
             (ui.cursor().min.x, switch_on_hover(ui.ctx(), &titles))
@@ -89,6 +106,7 @@ fn switch_on_hover(ctx: &egui::Context, titles: &[egui::Response]) -> bool {
 
 /// A top-level menu's popup: as wide as its widest item (label plus shortcut), at least 230 pt;
 /// it scrolls when it is taller than the window.
+#[cfg(test)]
 pub(super) fn menu_body(app: &VectorcraftApp, ui: &mut egui::Ui, items: &[Item], clicked: &mut Option<(String, Value)>) {
     widgets::menu_scroll(ui, |ui| {
         ui.set_min_width(230.0);
@@ -99,8 +117,13 @@ pub(super) fn menu_body(app: &VectorcraftApp, ui: &mut egui::Ui, items: &[Item],
 /// `items` as menu buttons; with `checks`, items that can be on or off show a check mark (or the
 /// room for one).
 pub(super) fn render_items(app: &VectorcraftApp, ui: &mut egui::Ui, items: &[Item], checks: bool, clicked: &mut Option<(String, Value)>) {
+    render_items_at(app, ui, items, checks, clicked, &[]);
+}
+
+fn render_items_at(app: &VectorcraftApp, ui: &mut egui::Ui, items: &[Item], checks: bool, clicked: &mut Option<(String, Value)>, path: &[String]) {
     let t = Tokens::get(ui.ctx());
-    for e in items.iter().filter_map(|it| entry(app, it)) {
+    for it in items {
+        let Some(e) = entry(app, it) else { continue };
         match e {
             Entry::Sep => {
                 ui.separator();
@@ -112,13 +135,20 @@ pub(super) fn render_items(app: &VectorcraftApp, ui: &mut egui::Ui, items: &[Ite
                 ui.menu_button(label, |ui| {
                     widgets::menu_scroll(ui, |ui| {
                         ui.set_min_width(200.0);
-                        render_items(app, ui, children, checks, clicked);
+                        let mut child = path.to_vec();
+                        child.push(match it {
+                            Item::Sub(label, _) => label.to_string(),
+                            _ => label.to_string(),
+                        });
+                        render_items_at(app, ui, children, checks, clicked, &child);
                     });
                 });
             }
             Entry::Item(row) => render_row(app, ui, &row, checks, clicked),
         }
     }
+    #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+    crate::python::draw_items(ui, path, clicked);
 }
 
 /// One menu item: its label (with a check mark, or the room for one, under `checks`), its shortcut,

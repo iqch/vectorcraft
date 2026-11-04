@@ -874,11 +874,15 @@ pub fn colour_bitmap_font(sbix: bool) -> Option<Vec<u8>> {
 
 /// [`colour_bitmap_font`] with `png` as the bitmap of its largest strike (a malformed one, say).
 pub fn colour_bitmap_font_with(sbix: bool, png: &[u8]) -> Option<Vec<u8>> {
+    colour_bitmap_font_named(sbix, png, colour_bitmap_family(sbix))
+}
+
+/// A bitmap test font under its own family, so distinct fixtures can share one font database.
+pub fn colour_bitmap_font_named(sbix: bool, png: &[u8], family: &str) -> Option<Vec<u8>> {
     const BASE: &[u8] = include_bytes!("../../../assets/fonts/SourceSans3-Regular.ttf");
     let font = skrifa::FontRef::new(BASE).ok()?;
     let glyphs = font.maxp().ok()?.num_glyphs();
     let gid = u16::try_from(font.charmap().map(COLOUR_CHAR)?.to_u32()).ok()?;
-    let family = colour_bitmap_family(sbix);
     let ps = family.replace(' ', "");
     let name = name_table(&[(1, family), (2, "Regular"), (4, &format!("{family} Regular")), (6, &format!("{ps}-Regular"))])?;
     let mut builder = FontBuilder::new();

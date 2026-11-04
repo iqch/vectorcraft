@@ -11,7 +11,9 @@ use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+#[cfg(test)]
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -57,6 +59,7 @@ impl Default for ConnectionTimeouts {
     }
 }
 
+#[cfg(test)]
 pub fn start(port: u16, ctx: egui::Context) -> Receiver<ControlRequest> {
     let (tx, rx) = channel::<ControlRequest>();
     let listener = match TcpListener::bind(("127.0.0.1", port)) {
@@ -71,6 +74,51 @@ pub fn start(port: u16, ctx: egui::Context) -> Receiver<ControlRequest> {
     keep_answering();
     std::thread::spawn(move || accept_loop(listener, tx, ctx));
     rx
+}
+
+/// Fallible live start: binding errors must never be advertised as a working endpoint.
+pub fn start_live(port: u16, ctx: egui::Context) -> Result<vectorcraft_ui_egui::ControlEndpoint, String> {
+    #[cfg(target_os = "macos")]
+    keep_answering();
+    use std::sync::atomic::AtomicBool;
+    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let (tx, requests) = channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    std::thread::Builder::new()
+        .name("control-listener".into())
+        .spawn(move || {
+            let open = Arc::new(AtomicUsize::new(0));
+            while !flag.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        // Windows accepts inherit the listener's nonblocking mode. Connection
+                        // workers use deadlines on blocking reads, including gaps between requests.
+                        if let Err(e) = stream.set_nonblocking(false) {
+                            log::warn!("control socket: {e}");
+                            continue;
+                        }
+                        if let Some(slot) = acquire_slot(&open) {
+                            if let Err(e) = spawn_connection(stream, tx.clone(), ctx.clone(), slot, ConnectionTimeouts::default()) {
+                                log::warn!("control: {e}");
+                            }
+                        } else {
+                            let mut out = DeadlineWriter::new(stream, ConnectionTimeouts::default().write);
+                            if out.begin_reply().is_ok() {
+                                // Best effort overload response; never execute excess connections.
+                                let _ = write_line(&mut out, &json!({"ok":false,"error":"too many control connections"}));
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(25)),
+                    Err(_) => break,
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(vectorcraft_ui_egui::ControlEndpoint { port, requests, stop })
 }
 
 /// The activity the control channel holds on macOS: work the user asked for, which may let the
@@ -92,6 +140,7 @@ fn keep_answering() {
     std::mem::forget(activity);
 }
 
+#[cfg(test)]
 fn accept_loop(listener: TcpListener, tx: Sender<ControlRequest>, ctx: egui::Context) {
     let open = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming().flatten() {

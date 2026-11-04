@@ -1,4 +1,4 @@
-//! VectorCraft tools: pointer events in → commands and overlays out.
+//! VectorCraft tools: pointer events in  commands and overlays out.
 //!
 //! Tools never mutate the document directly. They emit [`Action`]s that the engine executes:
 //! `Begin` snapshots the document, each `Preview` re-applies one command on top of that snapshot
@@ -25,12 +25,14 @@ pub mod meshblend;
 pub mod meshedit;
 pub mod mirror;
 pub mod nineslice;
+pub mod nurbs;
 pub mod objects_on_path;
 pub mod params;
 pub mod pathtype;
 pub mod pen;
 pub mod pie;
 pub mod place;
+pub mod pose;
 pub mod printtiling;
 pub mod repeat_grid;
 pub mod rulerguide;
@@ -280,6 +282,9 @@ pub fn create(id: &str) -> Box<dyn Tool> {
         "directSelection" => Box::new(direct::DirectSelectionTool::new(false)),
         "groupSelection" => Box::new(direct::DirectSelectionTool::new(true)),
         "pen" => Box::new(pen::PenTool::default()),
+        "nurbs" => Box::new(nurbs::NurbsTool::default()),
+        "poseEdit" => Box::new(pose::PoseTool::default()),
+        "nurbsCreate" => Box::new(nurbs::NurbsTool::create()),
         "dimension" => Box::new(dimension::DimensionTool::default()),
         "type" | "areaType" | "typeOnPath" | "verticalType" | "verticalAreaType" | "verticalTypeOnPath" => Box::new(text::TypeTool::new(id)),
         "rectangle" | "roundedRectangle" | "ellipse" | "polygon" | "star" | "lineSegment" => Box::new(shape::ShapeTool::new(id)),
@@ -348,8 +353,8 @@ pub(crate) mod testutil {
         (d, id)
     }
 
-    /// [`doc_with_rect`] plus a clip group: a filled 200 × 200 square (350, 350)–(550, 550)
-    /// clipped to an unpainted rectangle (400, 400)–(500, 500), so the art lies over the mask's
+    /// [`doc_with_rect`] plus a clip group: a filled 200 x 200 square (350, 350)-(550, 550)
+    /// clipped to an unpainted rectangle (400, 400)-(500, 500), so the art lies over the mask's
     /// edges. The group, the clipping path and the art.
     pub fn doc_with_masked_square() -> (Document, NodeId, NodeId, NodeId) {
         let (mut d, _) = doc_with_rect();
@@ -381,7 +386,7 @@ pub(crate) mod testutil {
         (l, clip)
     }
 
-    /// A layer clipped to (250, 250)–(360, 400), its mask's right edge through 120 × 40 area type
+    /// A layer clipped to (250, 250)-(360, 400), its mask's right edge through 120 x 40 area type
     /// at (300, 300): the type, and a point on it just inside the mask's edge, within the
     /// selection tolerance, where the selection tools take the mask.
     pub fn doc_with_type_on_a_layer_masks_edge() -> (Document, NodeId, Point) {
@@ -393,7 +398,7 @@ pub(crate) mod testutil {
         (d, id, Point::new(358.5, 320.0))
     }
 
-    /// [`doc_with_rect`] plus 120 × 40 area type at (300, 300).
+    /// [`doc_with_rect`] plus 120 x 40 area type at (300, 300).
     pub fn doc_with_area_type() -> (Document, NodeId) {
         let (mut d, _) = doc_with_rect();
         let l = d.layers[0].id;
@@ -446,7 +451,7 @@ pub(crate) mod testutil {
         PaintDefaults::default()
     }
 
-    /// An 800 × 600 window on a view at 100% turned `deg` degrees clockwise (Rotate View): at 90°
+    /// An 800 x 600 window on a view at 100% turned `deg` degrees clockwise (Rotate View): at 90�
     /// one pixel right on screen is one point up the page.
     pub fn turned_view(deg: f64) -> Option<ScreenFrame> {
         let (sn, cs) = deg.to_radians().sin_cos();
@@ -458,6 +463,7 @@ pub(crate) mod testutil {
             doc: d,
             ruler_origin: d.ruler_origin_for(0),
             revision: (0, 0),
+            puppet_method: Default::default(),
             selection: s,
             zoom: 1.0,
             isolation: None,

@@ -47,6 +47,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         divider(ui);
     }
     transform_section(app, ui);
+    crate::pose::properties(app, ui);
     corner_rows(app, ui);
     divider(ui);
     // The Gradient tool: the gradient's type and, for a freeform one, how clicks add points (#921).
@@ -58,6 +59,10 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     }
     let is_image = n_sel == 1 && matches!(first.as_ref().map(|n| &n.kind), Some(NodeKind::Image(_)));
     if is_image {
+        if let Some(id) = crate::hydra::selected(app) {
+            crate::hydra::properties(app, ui, id);
+            divider(ui);
+        }
         image_section(app, ui);
         divider(ui);
     }
@@ -113,6 +118,12 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     }
     divider(ui);
     section_header(ui, tl!("Quick Actions"));
+    if crate::pose_extract::available(app) && ui.button("Extract Pose.").clicked() {
+        app.run("pose.extract.panel", json!({"source":"selection"})).ok();
+    }
+    if crate::remove_background::available(app) {
+        crate::remove_background::button(app, ui);
+    }
     let is_group = matches!(first.as_ref().map(|n| &n.kind), Some(NodeKind::Group { .. }));
     let is_live = matches!(first.as_ref().map(|n| &n.kind), Some(NodeKind::Path { live: Some(l), .. }) if !matches!(**l, LiveShape::Path { .. }));
     // Blend Options for one selected blend, Merge Live Paint for a Live Paint group selected with
@@ -152,8 +163,8 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         actions.push((tl!("Crop Image"), "ui.cropImage"));
         actions.push((tl!("Mask"), "object.maskImage"));
     }
-    // Object › Path's Offset Path and Simplify take paths: type alone could only fail, and offsets
-    // live through the Appearance panel's Effect › Path › Offset Path (#2238).
+    // Object > Path's Offset Path and Simplify take paths: type alone could only fail, and offsets
+    // live through the Appearance panel's Effect > Path > Offset Path (#2238).
     let type_only = app.session.active().is_some_and(|st| {
         let mut nodes = st.selection.objects.iter().filter_map(|id| st.doc.node(*id));
         nodes.all(|n| matches!(n.kind, NodeKind::Text(_)))
@@ -307,7 +318,7 @@ fn global_edit_count(app: &VectorcraftApp, ctx: &egui::Context) -> usize {
 /// the reference app ("With the clip group selected, click the Edit Clipping Path button at the top
 /// of the Properties panel to select and edit the mask, or click the Edit Contents button to select
 /// and edit the masked content", <https://www.adobe.com/learn/illustrator/web/crop-using-masks>):
-/// they select its clipping path or its clipped art for the selection tools, as Object › Clipping
+/// they select its clipping path or its clipped art for the selection tools, as Object > Clipping
 /// Mask does. Edit Contents only when the group clips something.
 fn clip_group_buttons(app: &mut VectorcraftApp, ui: &mut Ui, has_contents: bool) {
     let w = (ui.available_width() - 6.0) / 2.0;
@@ -336,7 +347,7 @@ fn image_section(app: &mut VectorcraftApp, ui: &mut Ui) {
     let links = crate::panels::links::ID;
     ui.horizontal(|ui| crate::place::link_buttons(app, ui, id, linked, &name, Some(w)));
     ui.horizontal(|ui| {
-        if app.services.pick_open.is_some() && widgets::flat_button(ui, tl!("Replace…"), w).clicked() {
+        if app.services.pick_open.is_some() && widgets::flat_button(ui, tl!("Replace."), w).clicked() {
             crate::panels::links::replace(app, vec![id]);
         }
         if widgets::flat_button(ui, tl!("Links"), w).clicked() {
@@ -423,7 +434,7 @@ fn objects_on_path_section(app: &mut VectorcraftApp, ui: &mut Ui, oop: &ObjectsO
         }
         ui.end_row();
         dim_label(ui, tl!("Rotate:"));
-        if let Some(a) = widgets::spin_plain(ui, "props-oop-rotate", oop.rotate, "°", 2, fw, 15.0, -360.0, &super::transform::ANGLE_PRESETS)
+        if let Some(a) = widgets::spin_plain(ui, "props-oop-rotate", oop.rotate, "�", 2, fw, 15.0, -360.0, &super::transform::ANGLE_PRESETS)
             && oop.rotate != Some(a)
         {
             set(app, json!({ "rotate": a }));
@@ -532,14 +543,14 @@ fn rearrange_button(app: &mut VectorcraftApp, ui: &mut Ui, artboards: usize, w: 
     }
 }
 
-/// A preset `pw` × `ph` turned to an artboard's orientation (`landscape`, or portrait; a square
+/// A preset `pw` x `ph` turned to an artboard's orientation (`landscape`, or portrait; a square
 /// preset as it is).
 fn turned(landscape: bool, pw: f64, ph: f64) -> (f64, f64) {
     if (pw > ph) == landscape || pw == ph { (pw, ph) } else { (ph, pw) }
 }
 
 /// Artboard `i`'s size preset (New Document's saved and built-in presets, by category, either way
-/// round; Custom when its `w` × `h` points match none) and its orientation, here and in the Control
+/// round; Custom when its `w` x `h` points match none) and its orientation, here and in the Control
 /// bar. A preset sizes each selected artboard in its own orientation; an orientation swaps the
 /// width and height of each selected artboard that is not square and not already in it. Each
 /// top-left corner stays put.
@@ -654,7 +665,7 @@ fn artboard_fill_row(app: &mut VectorcraftApp, ui: &mut Ui, i: usize, color: Opt
     let fills = super::artboards::fill_colors(app);
     let shown = super::artboards::fill_name(app, color);
     let mut options = super::artboards::FILLS.to_vec();
-    options.push("Color Picker…");
+    options.push("Color Picker.");
     let mut set = None;
     let mut pick = false;
     ui.horizontal(|ui| {
@@ -663,7 +674,7 @@ fn artboard_fill_row(app: &mut VectorcraftApp, ui: &mut Ui, i: usize, color: Opt
         let chip = widgets::chip_button(ui, 22.0, false, |ui, r| {
             widgets::proxy_chip(ui, r, &paint, false, None);
         });
-        pick = chip.on_hover_text(tl!("Color Picker…")).clicked();
+        pick = chip.on_hover_text(tl!("Color Picker.")).clicked();
         match widgets::dropdown_named(ui, "ab-fill", Some(tl!("Fill:")), shown, &options, 110.0) {
             Some(k) if k < fills.len() => set = Some(fills[k]),
             Some(_) => pick = true,
@@ -687,6 +698,7 @@ fn heading(first: Option<&vectorcraft_doc::Node>, n_sel: usize, editing_artboard
         (None, _) => tl!("Document").to_string(),
         (_, n) if n > 1 => crate::i18n::tn(n as u64, "{n} Object", "{n} Objects"),
         (Some(n), _) if crate::panels::image_trace::is_trace(n) => tl!("Image Tracing").to_string(),
+        (Some(n), _) if vectorcraft_engine::cmd::hydra::is_hydra(n) => "Hydra — USD".to_string(),
         (Some(n), _) => tl!(n.kind_label()).to_string(),
     }
 }
@@ -729,10 +741,10 @@ fn document_sections(app: &mut VectorcraftApp, ui: &mut Ui) {
     section_header(ui, tl!("Rulers & Grids"));
     ui.horizontal(|ui| {
         let v = app.ui.view.clone();
-        if widgets::icon_button(ui, "ruler", tl!("Show Rulers (⌘R)"), v.rulers, 26.0).clicked() {
+        if widgets::icon_button(ui, "ruler", tl!("Show Rulers (?R)"), v.rulers, 26.0).clicked() {
             app.run("view.rulers", json!({})).ok();
         }
-        if widgets::icon_button(ui, "grid-3x3", tl!("Show Grid (⌘')"), v.grid, 26.0).clicked() {
+        if widgets::icon_button(ui, "grid-3x3", tl!("Show Grid (?')"), v.grid, 26.0).clicked() {
             app.run("view.grid", json!({})).ok();
         }
         let transparency_grid = app.session.active().is_some_and(|d| d.transparency_grid);
@@ -747,7 +759,7 @@ fn document_sections(app: &mut VectorcraftApp, ui: &mut Ui) {
         if widgets::icon_button(ui, "layout-grid", tl!("Show Guides"), v.guides, 26.0).clicked() {
             app.run("view.guides", json!({})).ok();
         }
-        if widgets::icon_button(ui, "sparkles", tl!("Smart Guides (⌘U)"), v.smart_guides, 26.0).clicked() {
+        if widgets::icon_button(ui, "sparkles", tl!("Smart Guides (?U)"), v.smart_guides, 26.0).clicked() {
             app.run("view.smartGuides", json!({})).ok();
         }
     });
@@ -845,7 +857,7 @@ pub fn transform_section(app: &mut VectorcraftApp, ui: &mut Ui) {
         let icon = icons::icon(ui, "rotate-ccw", 16.0, Tokens::get(ui.ctx()).icon);
         crate::scrub::note_label(ui, icon.rect);
         // The bounding box's angle: a new value turns the selection to it.
-        if let Some(a) = widgets::plain_field_named(ui, "rot", Some(tl!("Rotation")), bx.angle, "°", 2, fw) {
+        if let Some(a) = widgets::plain_field_named(ui, "rot", Some(tl!("Rotation")), bx.angle, "�", 2, fw) {
             super::transform::run_transform(app, "object.rotate", json!({"angle": a, "absolute": true, "origin": reference.origin(), "copy": copy}));
         }
         ui.add_space(10.0);

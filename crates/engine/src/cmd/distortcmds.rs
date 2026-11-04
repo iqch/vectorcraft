@@ -11,7 +11,10 @@ use vectorcraft_doc::{Document, Node, NodeId, NodeKind, PuppetPin, WidthProfile}
 use vectorcraft_geom::{Affine, Homography, PathData, Point, Rect};
 use vectorcraft_tools::distort::liquify::{Dabber, LiquifyParams, PathStroke, Sample, reach_bounds};
 use vectorcraft_tools::distort::perspective::{self as persp, PerspectiveGrid, Plane};
-use vectorcraft_tools::distort::{PinSet, arap, collect_points, mesh_for, project_node, stroke_owner, warp_from_rest, warp_node_with};
+use vectorcraft_tools::distort::puppet_solver::Method;
+use vectorcraft_tools::distort::{
+    PinSet, arap, collect_points, mesh_for_resolution, project_node, stroke_owner, warp_from_rest_with_resolution, warp_node_with,
+};
 
 use super::edit::{duplicate_in, outermost, selected_roots};
 use super::{
@@ -80,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Puppet Warp",
             [],
             None,
-            "{id?|ids? (default: selection), pins: [[x,y]…] (current pin positions), moved: [[x,y]…] (targets, same length), angles?: [deg|null…] (same length: the turn the art takes around each pin, as Alt-dragging around a pin does; null leaves it free), expand?: pt, rest?: bool, auto?: bool (as object.puppetWarp.pins reports; ignored)} as-rigid-as-possible mesh warp of anchors and handles. rest: true = the Puppet Warp tool's pins: `pins` are points on the shape the pins started from (object.puppetWarp.pins), each must be on its mesh, the warp replaces the previous one instead of adding to it, and the pins are kept with the document for Undo (an empty list removes them all, leaving the art as it is)",
+            "{id?|ids? (default: selection), pins: [[x,y]...] (rest bindings), moved: [[x,y]...] (targets), births?: [[x,y]...] (creation positions), angles?: [deg|null...], method?: Basic|PBD|ARAP, resolution?: integer 8..48, expand?: pt, rest?: bool, auto?: bool (ignored)} mesh warp. rest: true replaces the previous warp from its original shape and keeps pins and birth positions for Undo; an empty list removes pins leaving the art as it is",
             has_doc,
             puppet_warp
         ),
@@ -89,9 +92,27 @@ pub fn specs() -> Vec<CommandSpec> {
             "Puppet Warp Pins",
             [],
             None,
-            "{id?|ids? (default: selection), expand?: pt} → {ids, pins, moved, angles, expand, rest: true, auto} the Puppet Warp pins on the art: pins = where each sits on the shape they started from, moved = where it is now, angles = the turn it holds (deg, null = free); auto: none placed yet (the tool's automatic pins: the centre and the end of each limb). Change moved/angles (or add/remove pins) and pass it back to object.puppetWarp",
+            "{id?|ids?, expand?: pt, resolution?: integer 8..48, method?: Basic|PBD|ARAP} -> {ids, pins, moved, births, angles, expand, resolution, rest: true, auto} query pins and mesh settings. pins = rest bindings, moved = current positions, births = creation positions, angles = held rotations in degrees or null. Change fields and pass back to object.puppetWarp",
             has_doc,
             puppet_pins
+        ),
+        cmd!(
+            "object.puppetWarp.method",
+            "Puppet Warp Method",
+            [],
+            None,
+            "{method?: Basic|PBD|ARAP} read or set the mesh solver for this open document only (not saved, not undoable)",
+            has_doc,
+            puppet_method
+        ),
+        cmd!(
+            "object.puppetWarp.reset",
+            "Reset Puppet Warp Pins",
+            [],
+            None,
+            "{id?|ids?, indices?: [pin indices], expand?: pt, resolution?: integer 8..48, method?: Basic|PBD|ARAP} return pins to their rest-mesh positions and clear their rotation; omitted or empty indices restores all pins and the original artwork exactly. Ctrl/Alt pin gestures still use birth positions",
+            has_doc,
+            puppet_reset
         ),
         cmd!(
             "perspective.grid.set",
@@ -720,7 +741,8 @@ fn puppet_ids(p: &Value, default: impl FnOnce() -> Result<Vec<NodeId>>) -> Resul
 
 fn puppet_warp(s: &mut Session, p: &Value) -> Result<Value> {
     const C: &str = "object.puppetWarp";
-    check_numbers(p, &["expand"], C)?;
+    let method = selected_puppet_method(s, p, C)?;
+    check_numbers(p, &["expand", "resolution"], C)?;
     let pins = points_of(p, "pins").ok_or_else(|| bad(C, "pins must be [[x,y]…]"))?;
     let moved = points_of(p, "moved").ok_or_else(|| bad(C, "moved must be [[x,y]…]"))?;
     let rest = switch_or(p, "rest", false, C)?;
@@ -733,6 +755,7 @@ fn puppet_warp(s: &mut Session, p: &Value) -> Result<Value> {
     let ids =
         if rest { puppet_ids(p, || Ok(s.doc()?.selection.objects.clone()))? } else { outermost(&s.doc()?.doc, puppet_ids(p, || selected_roots(s))?) };
     let expand = f64_or(p, "expand", 3.0).clamp(0.0, 1000.0);
+    let resolution = puppet_resolution(s, p, &ids, C)?;
     let angles: Vec<Option<f64>> = match p.get("angles") {
         None | Some(Value::Null) => vec![None; pins.len()],
         Some(Value::Array(a)) if a.len() == pins.len() && a.iter().all(|v| v.is_null() || v.is_number()) => {
@@ -742,24 +765,47 @@ fn puppet_warp(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let ids_json = json!({ "ids": ids.iter().map(|i| i.0).collect::<Vec<_>>() });
     if rest {
-        let pins: Vec<PuppetPin> = pins.iter().zip(&moved).zip(angles).map(|((r, a), angle)| PuppetPin { rest: *r, at: *a, angle }).collect();
+        let births = if p.get("births").is_some() {
+            let births = points_of(p, "births")
+                .filter(|v| v.len() == pins.len() && v.iter().all(|q| q.x.is_finite() && q.y.is_finite()))
+                .ok_or_else(|| bad(C, "births must be finite positions, one per pin"))?;
+            Some(births)
+        } else {
+            None
+        };
+        let previous = s.doc()?.doc.puppet.as_ref().filter(|v| v.ids == ids);
+        let pins: Vec<PuppetPin> = pins
+            .iter()
+            .zip(&moved)
+            .zip(angles)
+            .enumerate()
+            .map(|(i, ((r, a), angle))| {
+                let birth = births
+                    .as_ref()
+                    .and_then(|v| v.get(i))
+                    .copied()
+                    .or_else(|| previous.and_then(|v| v.pins.iter().find(|q| q.rest == *r).map(|q| q.birth)))
+                    .unwrap_or(*a);
+                PuppetPin { rest: *r, at: *a, birth, angle }
+            })
+            .collect();
         // When the art and its pins come out as they were, the document and its undo history stay
         // as they are.
         let before = s.doc()?.doc.clone();
         super::overprint::edit_counted(s, "Puppet Warp", |d| {
-            warp_from_rest(d, &ids, pins, expand).map_err(|e| bad(C, e))?;
+            warp_from_rest_with_resolution(d, &ids, pins, expand, method, resolution).map_err(|e| bad(C, e))?;
             Ok(usize::from(d.puppet != before.puppet || ids.iter().any(|id| d.node(*id) != before.node(*id))))
         })?;
         return Ok(ids_json);
     }
-    let mesh = mesh_for(&s.doc()?.doc, &ids, expand).ok_or_else(|| EngineError::Other("nothing to warp".into()))?;
+    let mesh = mesh_for_resolution(&s.doc()?.doc, &ids, expand, resolution).ok_or_else(|| EngineError::Other("nothing to warp".into()))?;
     // When every pin stays where it is and turns the art by 0° or is free, the document and its undo
     // history stay as they are.
     if pins == moved && angles.iter().all(|a| a.is_none_or(|a| a == 0.0)) {
         return Ok(ids_json);
     }
     let pins: Vec<arap::Pin> = pins.iter().zip(&moved).zip(angles).map(|((a, b), angle)| arap::Pin { angle, ..arap::Pin::new(*a, *b) }).collect();
-    let deformed = arap::deform(&mesh, &pins);
+    let deformed = method.deform(&mesh, &pins);
     let f = |q: Point| mesh.map(&deformed, q);
     s.edit("Puppet Warp", |d, _| {
         for id in &ids {
@@ -778,11 +824,85 @@ pub(crate) fn drop_puppet_pins(st: &mut crate::DocState) {
 }
 
 fn puppet_pins(s: &mut Session, p: &Value) -> Result<Value> {
-    check_numbers(p, &["expand"], "object.puppetWarp.pins")?;
+    check_numbers(p, &["expand", "resolution"], "object.puppetWarp.pins")?;
     let ids = puppet_ids(p, || Ok(s.doc()?.selection.objects.clone()))?;
     let expand = f64_or(p, "expand", 3.0).clamp(0.0, 1000.0);
-    let set = PinSet::of(&s.doc()?.doc, &ids, expand).ok_or_else(|| EngineError::Other("nothing to warp".into()))?;
+    let method = selected_puppet_method(s, p, "object.puppetWarp.pins")?;
+    let resolution = puppet_resolution(s, p, &ids, "object.puppetWarp.pins")?;
+    let set = PinSet::of_resolution(&s.doc()?.doc, &ids, expand, method, resolution).ok_or_else(|| EngineError::Other("nothing to warp".into()))?;
     let mut v = set.params(&set.pins, expand);
     v["auto"] = json!(set.auto);
     Ok(v)
+}
+
+fn puppet_resolution(s: &Session, p: &Value, ids: &[NodeId], command: &str) -> Result<usize> {
+    match p.get("resolution") {
+        Some(v) => v
+            .as_u64()
+            .filter(|v| (8..=48).contains(v))
+            .map(|v| v as usize)
+            .ok_or_else(|| bad(command, "resolution must be an integer between 8 and 48")),
+        None => Ok(s.doc()?.doc.puppet.as_ref().filter(|v| v.ids == ids).map_or(20, |v| v.resolution)),
+    }
+}
+
+fn puppet_reset(s: &mut Session, p: &Value) -> Result<Value> {
+    const C: &str = "object.puppetWarp.reset";
+    let indices: Vec<usize> = match p.get("indices") {
+        None => Vec::new(),
+        Some(Value::Array(values)) => values
+            .iter()
+            .map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok()).ok_or_else(|| bad(C, "indices must be nonnegative integers")))
+            .collect::<Result<_>>()?,
+        Some(_) => return Err(bad(C, "indices must be an array")),
+    };
+    let ids = puppet_ids(p, || Ok(s.doc()?.selection.objects.clone()))?;
+    let method = selected_puppet_method(s, p, C)?;
+    let resolution = puppet_resolution(s, p, &ids, C)?;
+    let set = PinSet::of_resolution(&s.doc()?.doc, &ids, f64_or(p, "expand", 3.0), method, resolution).ok_or_else(|| bad(C, "nothing to warp"))?;
+    if indices.iter().any(|&i| i >= set.pins.len()) {
+        return Err(bad(C, "pin index is out of range"));
+    }
+    let mut pins = set.pins.clone();
+    for (i, pin) in pins.iter_mut().enumerate() {
+        if indices.is_empty() || indices.contains(&i) {
+            pin.at = pin.rest;
+            pin.angle = None;
+        }
+    }
+    puppet_warp(s, &set.params(&pins, f64_or(p, "expand", 3.0)))
+}
+
+fn selected_puppet_method(s: &Session, p: &Value, command: &str) -> Result<Method> {
+    match p.get("method") {
+        None => Ok(s.doc()?.puppet_method),
+        Some(value) => value.as_str().and_then(Method::parse).ok_or_else(|| bad(command, "method must be Basic, PBD or ARAP")),
+    }
+}
+
+fn puppet_method(s: &mut Session, p: &Value) -> Result<Value> {
+    let method = selected_puppet_method(s, p, "object.puppetWarp.method")?;
+    if s.doc()?.puppet_method != method {
+        if s.doc()?.interaction.is_some() {
+            return Err(bad("object.puppetWarp.method", "finish the current gesture before changing method"));
+        }
+        // Re-evaluate the same targets from the saved rest artwork, never from
+        // the previous solver's output. Retain the old method if calculation fails.
+        let doc = s.doc()?.doc.clone();
+        let selected = &s.doc()?.selection.objects;
+        let existing = doc.puppet.clone().filter(|v| !v.pins.is_empty() && &v.ids == selected && v.holds(&doc, &v.ids));
+        if let Some(existing) = existing {
+            let expand = s.tool_options_of("puppetWarp")["expand"].as_f64().unwrap_or(3.0);
+            let before = s.doc()?.doc.clone();
+            super::overprint::edit_counted(s, "Puppet Warp Method", |d| {
+                warp_from_rest_with_resolution(d, &existing.ids, existing.pins.clone(), expand, method, existing.resolution)
+                    .map_err(|e| bad("object.puppetWarp.method", e))?;
+                Ok(usize::from(d.puppet != before.puppet || existing.ids.iter().any(|id| d.node(*id) != before.node(*id))))
+            })?;
+        }
+        let state = s.doc_mut()?;
+        state.puppet_method = method;
+        state.revision += 1;
+    }
+    Ok(json!({"method":method.name()}))
 }

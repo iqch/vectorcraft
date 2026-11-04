@@ -60,6 +60,8 @@ pub struct DocState {
     pub mask_view: Option<NodeId>,
     /// View → Show Transparency Grid, per document (saved view state, not undoable).
     pub transparency_grid: bool,
+    /// Puppet Warp solver for this open document only: not saved or undoable.
+    pub puppet_method: vectorcraft_tools::distort::puppet_solver::Method,
     /// The format Save writes ([`cmd::fileio::SAVE_FORMATS`]): the one the document was opened
     /// from or last saved as.
     pub format: &'static str,
@@ -261,6 +263,7 @@ impl DocState {
             opened_as_tab: true,
             mask_view: None,
             transparency_grid,
+            puppet_method: Default::default(),
             format: "vectorcraft",
             save_options: Default::default(),
             save_artboards: vec![],

@@ -656,6 +656,9 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
     if s.doc()?.selection.anchors.is_empty() { clear(s, &json!({ "ids": ids })) } else { clear(s, &json!({})) }
 }
 
+#[path = "nurbs_cleanup.rs"]
+mod nurbs_cleanup;
+
 fn clear(s: &mut Session, p: &Value) -> Result<Value> {
     let explicit = if p.get("ids").is_some() { Some(checked_ids_param(s, p, "ids", "edit.clear")?) } else { None };
     // Direct-selected anchors or segments: remove those, and any objects selected whole with them.
@@ -682,7 +685,7 @@ fn clear(s: &mut Session, p: &Value) -> Result<Value> {
         return ok();
     }
     s.edit("Clear", |d, sel| {
-        d.remove_many(&ids)?;
+        nurbs_cleanup::remove(d, &ids)?;
         if with_guides {
             let gone = sel.guides.clone();
             d.retain_guides(sel, |i, _| !gone.contains(&i));
@@ -690,6 +693,10 @@ fn clear(s: &mut Session, p: &Value) -> Result<Value> {
         sel.clear();
         Ok(())
     })?;
+    let st = s.doc_mut()?;
+    if st.isolation.is_some_and(|id| st.doc.node(id).is_none()) {
+        st.isolation = None;
+    }
     ok()
 }
 

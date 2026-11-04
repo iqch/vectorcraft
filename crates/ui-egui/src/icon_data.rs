@@ -221,6 +221,8 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("monitor", include_bytes!("../../../assets/icons/monitor.svg")),
     ("move", include_bytes!("../../../assets/icons/move.svg")),
     ("move-diagonal-2", include_bytes!("../../../assets/icons/move-diagonal-2.svg")),
+    ("nurbs", include_bytes!("../../../assets/icons/nurbs.svg")),
+    ("nurbs-edit", include_bytes!("../../../assets/icons/nurbs-edit.svg")),
     ("paint-bucket", include_bytes!("../../../assets/icons/paint-bucket.svg")),
     ("paintbrush", include_bytes!("../../../assets/icons/paintbrush.svg")),
     ("palette", include_bytes!("../../../assets/icons/palette.svg")),

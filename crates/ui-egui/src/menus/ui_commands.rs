@@ -1,5 +1,46 @@
 /// UI-level commands: (id, label, shortcut, params doc).
 pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
+    ("pose.extract.panel", "Extract Pose Options", "", "{source?: file|selection} choose pose model and raster source"),
+    ("pose.extract.start", "Extract Pose", "", "{} start the configured native ONNX pose extraction"),
+    ("pose.extract.cancel", "Cancel Pose Extraction", "", "{} stop this operation's worker"),
+    ("pose.extract.status", "Pose Extraction Status", "", "{} read extraction status and log location"),
+    ("pose.edit", "Edit Pose", "", "{} activate the Pose editor"),
+    ("pose.importFile", "Import OpenPose JSON", "", "{} choose an OpenPose JSON file"),
+    ("pose.exportFile", "Export OpenPose JSON", "", "{} save selected poses as OpenPose JSON"),
+    ("pose.exportPNG", "Export Pose PNG", "", "{transparent?: bool} export selected poses on the first artboard (maximum side 4096 px)"),
+    ("image.removeBackground.panel", "Remove Background Options", "", "{} show model selection and processing settings"),
+    (
+        "image.removeBackground",
+        "Remove Background",
+        "",
+        "{model?: catalog filename or display name,device?:cpu|cuda|directml,threads?:1..64} process selected raster images in a native ONNX worker",
+    ),
+    ("image.removeBackground.cancel", "Cancel Remove Background", "", "{} stop this operation's worker"),
+    ("image.removeBackground.status", "Remove Background Status", "", "{} running state and diagnostics"),
+    ("nurbs.areas.loadRaster", "Load NURBS Area Raster", "", "{id?,area?,areas?,path?,dataBase64?} choose/embed an area raster in one Undo step"),
+    (
+        "nurbs.areas.pick",
+        "Pick NURBS Area",
+        "",
+        "{id?,area?,areas?,mode?:select|copy|link|color|cancel} arm one canvas pick; color samples any object's fill; Escape cancels",
+    ),
+    ("hydra.new", "New Hydra Object", "", "{scene?, spec?} choose a USD scene, create object and render in background"),
+    ("hydra.panel", "Hydra Scene", "", "{} show Hydra controls"),
+    ("hydra.render", "Render Hydra", "", "{id?} render the USD image in the background"),
+    ("hydra.reload", "Reload Hydra Scene", "", "{id?} reload USD and refresh pixels"),
+    ("hydra.inspectScene", "Inspect Hydra Scene", "", "{id?} discover stage cameras, animation range and native renderer delegates"),
+    ("hydra.cancel", "Cancel Hydra Render", "", "{} cancel the owned renderer process"),
+    ("hydra.status", "Hydra Status", "", "{} native renderer status and scene metadata"),
+    ("hydra.preview", "Hydra Live Preview", "", "{id?, values: {...}} coalesce setting changes and render at most four times per second"),
+    ("automation.status", "Automation Status", "", "{} reports loopback port and MCP bridge availability"),
+    ("automation.start", "Enable Automation", "", "{port: 0..65535} start loopback access; 0 chooses a free port"),
+    ("automation.stop", "Disable Automation", "", "{} stop accepting and executing control requests"),
+    #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+    ("python.invoke", "Python Menu Callback", "", "{id: number} invoke a registered startup-script callback"),
+    #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+    ("python.info", "Python Runtime", "", "{} interpreter version, startup files and log"),
+    #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
+    ("python.showLog", "Python Log", "", "{} show the Python output and errors"),
     (
         crate::addons::pathtools::corner::COMMAND,
         "Corner Tool",
@@ -118,6 +159,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("type.recentFont14", "Recent Font 14", "", "{} apply the 14. most recently used font"),
     ("type.recentFont15", "Recent Font 15", "", "{} apply the 15. most recently used font"),
     ("file.clearRecent", "Clear Recent Files", "", "{}"),
+    ("file.removeRecent", "Remove Recent File", "", "{path: string} remove only this entry from recent files"),
     ("type.findFont", "Find Font…", "", "{} open the Find Font dialog (engine: text.fonts / text.replaceFont / select.font)"),
     (
         "ui.missingFontsDialog",

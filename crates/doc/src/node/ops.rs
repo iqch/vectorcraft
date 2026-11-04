@@ -1,7 +1,7 @@
 use super::extras::Extras;
 use super::ids::{LayerColor, NodeId};
 use super::kind::NodeKind;
-use super::live_shape::{Scaling, moves_only};
+use super::live_shape::{LiveShape, Scaling, moves_only};
 use super::opacity::Knockout;
 use super::{Affine, Appearance, Arc, BlendMode, EnvelopeKind, FillRule, Node, PathData, Point, Rect, RepeatSpec, SYMBOL_SQUARE, Shape, SymbolBoxes};
 
@@ -123,6 +123,21 @@ impl Node {
 
     /// Kind name as the Layers panel / Properties panel shows it.
     pub fn kind_label(&self) -> &'static str {
+        if self.extras().pose.is_some() {
+            return "Pose";
+        }
+        if self.extras().nurbs_areas.is_some() {
+            return "NURBS Areas";
+        }
+        if self.extras().sdf_meta.is_some() {
+            return "SDF Meta";
+        }
+        if self.extras().nurbs_debris.is_some() {
+            return "NURBS Debris";
+        }
+        if self.extras().nurbs_region.is_some() {
+            return "NURBS Region";
+        }
         match &self.kind {
             NodeKind::Layer { .. } => "Layer",
             NodeKind::Group { clip: true, .. } => "Clip Group",
@@ -180,6 +195,19 @@ impl Node {
         }
     }
 
+    /// Extra reach of a colored NURBS stroke's width and offset profiles.
+    fn nurbs_color_outset(&self) -> f64 {
+        let NodeKind::Path { live: Some(live), .. } = &self.kind else { return 0.0 };
+        let LiveShape::Nurbs { color_stroke: Some(style), .. } = &**live else { return 0.0 };
+        let width = self
+            .appearance
+            .items
+            .iter()
+            .filter_map(|i| if let crate::AppearanceItem::Stroke(s) = i { Some(s.width.abs() * s.miter_limit.max(1.0)) } else { None })
+            .fold(0.0, f64::max);
+        style.outset(width)
+    }
+
     /// The path a path's or compound path's own strokes follow (a compound's members' together).
     pub fn stroke_path(&self) -> Option<vectorcraft_geom::BezPath> {
         match &self.kind {
@@ -221,7 +249,7 @@ impl Node {
     pub(crate) fn reach(&self, symbols: Option<&SymbolBoxes>) -> Option<Rect> {
         match &self.kind {
             NodeKind::Path { .. } | NodeKind::Compound { .. } => {
-                let o = self.appearance.outset();
+                let o = self.appearance.outset() + self.nurbs_color_outset();
                 self.geometric(symbols).map(|b| b.inflate(o, o))
             }
             // The members' reach, grown by the container's own strokes.
@@ -359,7 +387,11 @@ impl Node {
             }
             NodeKind::Path { .. } | NodeKind::Compound { .. } => {
                 let b = self.geometric(symbols)?;
-                Some(self.appearance.stroked_bounds(b, || self.stroke_path().unwrap_or_default()))
+                Some(
+                    self.appearance
+                        .stroked_bounds(b, || self.stroke_path().unwrap_or_default())
+                        .inflate(self.nurbs_color_outset(), self.nurbs_color_outset()),
+                )
             }
             NodeKind::SymbolInstance { symbol, xf } => {
                 let b = match symbols.and_then(|s| Some((s, s.art(symbol)?))) {
@@ -385,7 +417,7 @@ impl Node {
             // An image is measured by its frame, without its own fills and strokes.
             NodeKind::Image(_) => self.geometric(symbols),
             _ => {
-                let o = self.appearance.outset();
+                let o = self.appearance.outset() + self.nurbs_color_outset();
                 self.geometric(symbols).map(|b| b.inflate(o, o))
             }
         }
@@ -405,6 +437,38 @@ impl Node {
     }
 
     fn transform_scaled(&mut self, a: Affine, sc: &Scaling) {
+        if let Some(e) = self.extras_if_any()
+            && let Some(meta) = &mut e.sdf_meta
+        {
+            let frame = a * meta.frame;
+            meta.frame = if frame.inverse().as_coeffs().iter().all(|v| v.is_finite()) { frame } else { Affine::IDENTITY };
+            meta.stroke.transform_gradients(a);
+            if sc.strokes
+                && let Some(factor) = Scaling::factor(a)
+            {
+                meta.stroke.scale_strokes(factor);
+            }
+        }
+        if let Some(e) = self.extras_if_any()
+            && let Some(pose) = &mut e.pose
+        {
+            pose.frame = a * pose.frame;
+            if sc.strokes
+                && let Some(factor) = Scaling::factor(a)
+            {
+                pose.line_width *= factor;
+            }
+        }
+        if let Some(e) = self.extras_if_any()
+            && let Some(region) = &mut e.nurbs_region
+        {
+            region.frame = a * region.frame;
+        }
+        if let Some(e) = self.extras_if_any()
+            && let Some(areas) = &mut e.nurbs_areas
+        {
+            areas.transform(a);
+        }
         // A dimension's measurement moves with it.
         if let Some(e) = self.extras_if_any()
             && let Some(dimension) = &mut e.dimension

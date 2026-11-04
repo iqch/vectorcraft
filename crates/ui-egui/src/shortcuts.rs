@@ -1,5 +1,5 @@
 //! Keyboard shortcuts: command shortcuts from the registry, single-key tool shortcuts, arrows,
-//! and tool keys (Enter/Esc/↑/↓ while drawing).
+//! and tool keys (Enter/Esc// while drawing).
 
 use craft_keymap::egui::Hit;
 use craft_keymap::{Active, CommandRef};
@@ -93,7 +93,7 @@ pub(crate) fn is_modifier(key: Key) -> bool {
     )
 }
 
-/// Every command shortcut in effect (user overrides from Edit → Keyboard Shortcuts win), with the
+/// Every command shortcut in effect (user overrides from Edit  Keyboard Shortcuts win), with the
 /// command's params: `{}`, or `{panel}` for the panel shortcuts (`window.panel`).
 pub(crate) fn all_shortcuts() -> Vec<(KeyboardShortcut, &'static str, serde_json::Value)> {
     let mut v = vec![];
@@ -185,6 +185,9 @@ pub fn handle(app: &mut VectorcraftApp, ctx: &egui::Context) {
     ctx.input(|i| crate::shortcut_editor::note_backtick_text(&i.events));
     if !(ctx.input(|input| input.focused) || app.forwarded_frame && ctx.viewport_id() == egui::ViewportId::ROOT) {
         crate::ime::controls_without_editor(app, ctx);
+        return;
+    }
+    if crate::panels::nurbs::cancel_range(app, ctx) {
         return;
     }
     // Taken before anything returns, so a press in a field or a dialog ends a pair of Escapes.
@@ -337,10 +340,47 @@ pub fn handle(app: &mut VectorcraftApp, ctx: &egui::Context) {
         return;
     }
     // A plain Delete or Backspace after a click on a Layers or Appearance row is that panel's (it
-    // removes the highlighted rows), not a tool's (the Artboard tool's) or Edit › Clear's.
+    // removes the highlighted rows), not a tool's (the Artboard tool's) or Edit > Clear's.
     let rows_keys = crate::panels::rows_take_delete(ctx);
     if claimed_tool_keys(app, ctx, view, rows_keys) {
         return;
+    }
+    // Tool-owned letters precede the shared keymap. Remove their text events too,
+    // including non-Latin layout text and held-key repeats.
+    let m = ctx.input(|i| i.modifiers);
+    if !(m.command || m.ctrl || m.alt) {
+        let mut letters = vec![];
+        let mut claimed_text = false;
+        ctx.input_mut(|i| {
+            i.events.retain(|e| match e {
+                egui::Event::Key { key, pressed: true, repeat, modifiers, .. } => {
+                    claimed_text = false;
+                    if !(modifiers.command || modifiers.ctrl || modifiers.alt)
+                        && let Some(c) = letter_of(*key)
+                    {
+                        let tk = ToolKey::Letter(c);
+                        if app.session.tool_claims_key(tk, view) {
+                            claimed_text = true;
+                            if !repeat {
+                                letters.push((tk, *modifiers));
+                            }
+                            return false;
+                        }
+                    }
+                    true
+                }
+                egui::Event::Key { .. } => {
+                    claimed_text = false;
+                    true
+                }
+                egui::Event::Text(_) => !claimed_text,
+                _ => true,
+            })
+        });
+        for (key, mods) in letters {
+            let r = app.session.tool_key(key, crate::canvas::mods(mods, false), view);
+            crate::canvas::apply_requests(app, r);
+        }
     }
     // An action's function key plays the action, also when a command has the same shortcut.
     crate::panels::actions::play_function_key(app, ctx);
@@ -377,8 +417,9 @@ fn remember_escape_pair(ctx: &egui::Context, key: Key, escape_pair: Option<bool>
 
 /// Dispatch unmodified text keys to command bindings or tools.
 fn single_key_shortcuts(app: &mut VectorcraftApp, ctx: &egui::Context) {
+    let view = app.view_info();
     // Single-key tool shortcuts (no Cmd/Ctrl/Alt). With a layout without Latin letters (Persian,
-    // Arabic, Russian, Greek…) the key's position stands in for what it types (#793).
+    // Arabic, Russian, Greek.) the key's position stands in for what it types (#793).
     // A text's key is the press that typed it ([`typing_presses`]).
     let events: Vec<(String, Modifiers, Option<Key>)> = ctx.input(|i| {
         let typed_by = typing_presses(&i.events);
@@ -401,6 +442,24 @@ fn single_key_shortcuts(app: &mut VectorcraftApp, ctx: &egui::Context) {
     for (text, m, pressed) in events {
         if m.command || m.alt || m.ctrl {
             continue;
+        }
+        let mut chars = text.chars();
+        if let (Some(c), None) = (chars.next(), chars.next()) {
+            let c = c.to_ascii_lowercase();
+            let tk = ToolKey::Letter(c);
+            if c.is_ascii_alphabetic() && app.session.tool_claims_key(tk, view) {
+                let repeat = ctx.input(|i| {
+                    i.events.iter().any(|e| {
+                        matches!(e,
+                    egui::Event::Key { key, pressed: true, repeat: true, .. } if letter_of(*key) == Some(c))
+                    })
+                });
+                if !repeat {
+                    let r = app.session.tool_key(tk, crate::canvas::mods(m, false), view);
+                    crate::canvas::apply_requests(app, r);
+                }
+                continue;
+            }
         }
         let upper = text.to_uppercase();
         let key = if m.shift && text.chars().all(|c| c.is_alphabetic()) { format!("Shift+{upper}") } else { upper.clone() };
@@ -508,7 +567,7 @@ fn type_tool_input(app: &mut VectorcraftApp, ctx: &egui::Context, composing: boo
 /// Apply arrow-key movement and clear selected art when no text editor owns input, unless a Layers
 /// or Appearance row has Delete/Backspace (`rows_keys`).
 fn nudge_and_clear(app: &mut VectorcraftApp, ctx: &egui::Context, rows_keys: bool) {
-    // Arrow nudges (Shift = ×10, Alt = copy).
+    // Arrow nudges (Shift = x10, Alt = copy).
     let arrows = [(Key::ArrowLeft, -1.0, 0.0), (Key::ArrowRight, 1.0, 0.0), (Key::ArrowUp, 0.0, -1.0), (Key::ArrowDown, 0.0, 1.0)];
     for (k, dx, dy) in arrows {
         let m = ctx.input(|i| i.modifiers);
@@ -529,7 +588,7 @@ fn nudge_and_clear(app: &mut VectorcraftApp, ctx: &egui::Context, rows_keys: boo
 fn handle_clipboard(app: &mut VectorcraftApp, ctx: &egui::Context, textless_paste: Option<Modifiers>) {
     // A clipboard image (eframe's `clipboard` feature, 0.37): the host's text paste path never
     // carries it. With the app's rich-format `SystemClipboard`, it is only the signal that the
-    // clipboard holds no text — the next tick invokes Paste, whose `adopt_system_clipboard` reads
+    // clipboard holds no text - the next tick invokes Paste, whose `adopt_system_clipboard` reads
     // the formats once (never paste twice). Without one (the web/simple host), turn the pixels
     // into a PNG flavour and paste that.
     let image_paste = app.services.system_clipboard.is_none();
@@ -606,7 +665,7 @@ fn handle_clipboard(app: &mut VectorcraftApp, ctx: &egui::Context, textless_past
 
 /// Route arrows, digits and letters to a tool while a gesture is active.
 fn busy_tool_keys(app: &mut VectorcraftApp, ctx: &egui::Context, view: ViewInfo) {
-    // The arrows while dragging: a polygon's sides, a grid's rows (↑/↓) and columns (←/→)…
+    // The arrows while dragging: a polygon's sides, a grid's rows (/) and columns (/).
     let arrows = [(Key::ArrowUp, ToolKey::Up), (Key::ArrowDown, ToolKey::Down), (Key::ArrowLeft, ToolKey::Left), (Key::ArrowRight, ToolKey::Right)];
     for (k, tk) in arrows {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, k)) {
@@ -702,7 +761,7 @@ fn claimed_tool_keys(app: &mut VectorcraftApp, ctx: &egui::Context, view: ViewIn
             return true;
         }
     }
-    // Digits the active tool or the perspective grid takes (1–4 pick the plane while it shows).
+    // Digits the active tool or the perspective grid takes (1-4 pick the plane while it shows).
     if !(m.command || m.alt || m.ctrl) {
         let digits: Vec<(u8, Key)> = ctx.input(|i| {
             i.events
@@ -986,7 +1045,7 @@ fn digit_of(k: Key) -> Option<u8> {
     DIGITS.iter().position(|d| *d == k).map(|i| i as u8)
 }
 
-/// The lowercase letter a letter key A–Z stands for.
+/// The lowercase letter a letter key A-Z stands for.
 fn letter_of(k: Key) -> Option<char> {
     let mut name = k.name().chars();
     match (name.next(), name.next()) {

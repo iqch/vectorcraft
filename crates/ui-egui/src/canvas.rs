@@ -858,6 +858,7 @@ fn selection_visuals(
     };
     // Gap Options' Preview shows the gaps it finds.
     overlays.extend(crate::dialogs::live_paint_gaps::overlays(app));
+    overlays.extend(crate::panels::nurbs::areas::overlays(app));
     if app.ui.view.edges && !revolve_edit {
         if hover_still {
             hover_highlight(app, painter, xf);

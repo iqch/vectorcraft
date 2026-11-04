@@ -13,6 +13,8 @@ use crate::{Document, Node, NodeId};
 pub struct PuppetPin {
     pub rest: Point,
     pub at: Point,
+    /// Document-space position at creation, distinct from the rest-mesh binding.
+    pub birth: Point,
     /// Radians the art is turned around the pin; `None`: free to turn.
     pub angle: Option<f64>,
 }
@@ -20,6 +22,8 @@ pub struct PuppetPin {
 /// The pins on some objects and the shape they warp from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PuppetPins {
+    /// Grid divisions along the longest side of the rest artwork.
+    pub resolution: usize,
     /// The warped objects.
     pub ids: Vec<NodeId>,
     /// Their rest shape: the objects as they were when pinning began (the warp always starts
@@ -71,8 +75,8 @@ mod tests {
         let id = d.alloc_id();
         d.insert(Some(l), 0, Node::path(id, shapes::rectangle(Rect::new(0.0, 0.0, 10.0, 10.0)), Appearance::default_art())).unwrap();
         let node = d.node_arc(id).cloned().unwrap();
-        let pin = PuppetPin { rest: Point::new(5.0, 5.0), at: Point::new(6.0, 5.0), angle: Some(0.5) };
-        d.puppet = Some(Arc::new(PuppetPins { ids: vec![id], rest: vec![node.clone()], result: vec![node], pins: vec![pin] }));
+        let pin = PuppetPin { rest: Point::new(5.0, 5.0), at: Point::new(6.0, 5.0), birth: Point::new(5.0, 5.0), angle: Some(0.5) };
+        d.puppet = Some(Arc::new(PuppetPins { resolution: 20, ids: vec![id], rest: vec![node.clone()], result: vec![node], pins: vec![pin] }));
         let pins = d.puppet.clone().unwrap();
         assert!(pins.holds(&d, &[id]));
         assert!(!pins.holds(&d, &[id, l]), "other objects");
