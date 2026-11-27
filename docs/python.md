@@ -1,6 +1,17 @@
 # Embedded Python (desktop preview)
 
-> **Last updated:** 2026-10-30. **Change:** minor (filtered object subscriptions, bounded deferred delivery and causal feedback suppression).
+`vc.resolve_objects(layers=None, add=None, exclude=None, visible_only=True)` prepares
+[raster object filters](raster-object-filter.md) for the `objects=` argument of
+`rasterize_region` and `rasterize_region_async`, with layer/group-qualified names.
+
+Creation commands accept an [object name at creation](creation-names.md), for example
+`vc.execute("shape.rectangle", {"name":"Result","x":0,"y":0,"width":100,"height":50})`.
+Use `objectName` for `file.place`; its `name` remains the source filename.
+
+> **Last updated:** 2026-11-26. **Change:** VC.033 adds a local interactive Python console and a Home screen revision marker.
+
+See [Python UI icons and owned windows](python-ui.md) for `VECTORCRAFT_ASSETS`,
+`status_icon`, menu icon options and `parent_external_window_to_main(winid)`.
 
 Build with `scripts/build-python.ps1 -PythonHome C:\Python\3.14.6` from a Visual Studio developer shell. This enables the optional `python` Cargo feature. Ordinary builds and WebAssembly do not load CPython. The directory currently supplied for development contains CPython 3.14.10 despite its name; the host requires the 3.14 ABI.
 
@@ -8,9 +19,14 @@ The script stages python314.dll, python3.dll, python314._pth and vectorcraft_boo
 
 ## Startup
 
-Startup runs once, on the UI thread, after a completed interface pass and completion of initial document loads. The primary scripts directory is VECTORCRAFT_SCRIPTS_DIR when set, otherwise scripts beside the executable, otherwise the developer repository's scripts directory. First its userSetup.py runs. Then userSetup.py directly in each nonempty directory of PYTHON_PATH runs, in environment-list order (semicolon-separated on Windows). This is PYTHON_PATH, with an underscore, as requested, not the standard PYTHONPATH variable. Aliases of a startup file execute once. Directories are added to sys.path in this same order. Each script has its own globals and __file__; imports are shared in the persistent interpreter. An exception is logged and later startup files still run.
+Startup runs once, on the UI thread, after a completed interface pass and completion of initial document loads. VECTORCRAFT_SCRIPTS_DIR is an ordered semicolon-separated list of primary scripts directories (a single directory still works). If unset, empty, or containing only empty entries, the default is scripts beside the executable, otherwise the developer repository's scripts directory. First userSetup.py directly in each existing primary directory runs in list order. Then userSetup.py directly in each nonempty directory of PYTHON_PATH runs, in environment-list order (semicolon-separated on Windows). Empty entries and missing directories are skipped. This is PYTHON_PATH, with an underscore, as requested, not the standard PYTHONPATH variable. Aliases of a startup file execute once. Directories are added to sys.path in this same order. Each script has its own globals and __file__; imports are shared in the persistent interpreter. An exception is logged and later startup files still run.
 
 These are trusted local Python scripts with the current user's permissions, not sandboxed plug-ins. Opening a document does not execute Python stored in that document. The application does not finalize CPython while Qt may still own Python objects.
+
+For startup path diagnosis, open the Python log or query `python.info`.
+The startup revision marker logs the running executable, working directory, both
+environment variables, each primary directory and its userSetup.py status,
+and the resolved search directories and startup files.
 
 ## Host module
 
@@ -41,7 +57,17 @@ Keep a Python reference to standalone windows and give empty layout-based frames
 
 The existing control channel exposes python.info (version, attempted startup files and log), python.showLog, and python.invoke {id} for a registered item. It does not accept arbitrary Python source. A local control client capable of invoking a registered callback can cause that trusted callback to run with Python's user permissions. Use the control port with clients you trust.
 
-The mutation and subscription APIs are described below. A console and QWidget docking remain follow-up work.
+The mutation and subscription APIs are described below. QWidget docking remains follow-up work.
+
+## Interactive console (VC.033)
+
+Choose **Window > Python Console** or search for **Python Console**. The non-modal, resizable egui window is available independently of userSetup.py. It uses CPython's `code.InteractiveConsole` with its own persistent locals in the existing interpreter; both `vectorcraft` and `vc` refer to the installed native host module. Startup scripts retain their own globals. Imports and module state are shared across the interpreter.
+
+Enter submits, Shift+Enter inserts a newline, Up/Down recall history for single-line input, and Escape cancels unsubmitted input or a pending compound statement. A blank Enter completes an indented block; tabs are suggested after a colon. The transcript captures expression results, stdout and stderr, including ANSI SGR colors and Unicode supported by installed UI fonts. Clear output (Ctrl+L) retains variables and history; Copy transcript strips ANSI control sequences. History and variables last for the application session, including when the window closes and reopens. Asynchronous output outside a submitted command goes to the existing Python Log. The console is a local GUI, not a new remote arbitrary-code execution endpoint.
+
+Submissions execute at the next host tick with the existing session ownership guard, so `vectorcraft.execute`, document queries and event subscriptions work on the UI thread. Long synchronous Python calls can block the editor; Escape resets input, not already-running Python code. `SystemExit` is caught in the console. Use trusted local Python only. The revision is shown on Home and returned by `python.info`.
+
+The console UI and ANSI transcript formatting are adapted from ComposeCraft CC.050 (`apps/natron-rust/src/gui.rs`, `python.rs`, `console_ansi.rs`).
 
 Do not synchronously call the editor's TCP control channel from a Python UI callback: its requests need the same UI thread that would be waiting for the reply. The existing TCP helpers remain suitable for external applications. Embedded callbacks should use the in-process host queries and `execute()` / `execute_async()` described below.
 
@@ -170,3 +196,9 @@ reuses completed Cargo artifacts; a mutex prevents duplicate runner builds.
 | 2026-10-29 | minor | Restore the existing Python/Qt integration after upstream 0.18; reconcile the manifest and callback macro. Strict workspace Clippy with Python passed; remaining verification pending. |
 | 2026-10-30 | minor | Complete restored-tree CI, Python host tests, release build and native Python/Qt smoke; add an offline four-job background build runner and four-job Cargo default. |
 | 2026-10-30 | minor | Add document-scoped object subscriptions with mixed ID/name selectors, exclusions, pause/resume/update and lifecycle-safe overflow handling. |
+
+## Revision history
+
+- 2026-11-07: NAMING.1 documents names at creation and file.place objectName; source checks only, compilation/tests pending.
+
+- 2026-11-07: RASTER.1 adds resolve_objects and objects= to sync/async rasterize_region. Thirteen Python checks passed; Rust compilation/render checks pending.

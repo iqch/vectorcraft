@@ -5,13 +5,13 @@ use egui::{
     epaint::Mesh,
 };
 
-fn icon_button(ui: &mut Ui, name: &str, tooltip: &str) -> bool {
+fn icon_button(ui: &mut Ui, name: &'static str, tooltip: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
-    let tokens = crate::theme::Tokens::get(ui.ctx());
+    let tokens = ui.visuals().clone();
     if response.hovered() {
-        ui.painter().rect_filled(rect, 3.0, tokens.hover);
+        ui.painter().rect_filled(rect, 3.0, tokens.widgets.hovered.bg_fill);
     }
-    crate::icons::paint(ui, name, rect.shrink(3.0), tokens.icon);
+    crate::extension_widgets::paint_icon(ui, name, rect.shrink(3.0), tokens.text_color());
     response.on_hover_text(tooltip).clicked()
 }
 
@@ -174,8 +174,8 @@ mod tests {
 
     #[test]
     fn drag_matches_visible_colors_without_release_or_layout_jumps() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
+        let ctx = crate::testing::ui_context();
+        craft::ui::primitives::register_app_icons(&crate::icons::APP_ICONS);
         let mut color = Color32::YELLOW;
         frame(&ctx, &mut color, vec![]);
         let (_, rect, _) = frame(&ctx, &mut color, vec![]);

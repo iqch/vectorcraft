@@ -7,6 +7,7 @@ use vectorcraft_geom::Affine;
 
 pub(super) fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "nurbs.region.create";
+    let name = super::object_name(p, "name", cmd)?;
     let st = s.doc()?;
     let (outer, inner) = if p.get("outer").is_some() || p.get("inner").is_some() {
         (id_param(p, "outer").ok_or_else(|| bad(cmd, "outer id required"))?, id_param(p, "inner").ok_or_else(|| bad(cmd, "inner id required"))?)
@@ -37,7 +38,7 @@ pub(super) fn create(s: &mut Session, p: &Value) -> Result<Value> {
         let id = doc.alloc_id();
         let mut node = Node::path(id, PathData::default(), Appearance::default());
         look.apply(doc, &mut node);
-        node.name = Some("NURBS Region".into());
+        node.name = Some(name.unwrap_or_else(|| "NURBS Region".into()));
         node.extras_mut().nurbs_region = Some(Box::new(spec));
         if clear_sources {
             for source in [outer, inner] {

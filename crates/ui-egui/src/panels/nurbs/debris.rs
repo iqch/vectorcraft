@@ -74,7 +74,7 @@ fn source_edit(app: &mut VectorcraftApp, s: &mut State, id: NodeId, key: Option<
     }
 }
 fn display_picker(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, display: &mut DisplayMode) {
-    craft_ui::ComboBox::from_id_salt(id).selected_text(display.label()).width(90.0).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt(id).selected_text(display.label()).width(90.0).show_ui(ui, |ui| {
         for mode in [DisplayMode::Normal, DisplayMode::Mute, DisplayMode::Outline] {
             ui.selectable_value(display, mode, mode.label());
         }
@@ -136,7 +136,7 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
                 if !candidates.iter().any(|c| Some(c.0) == state.base) {
                     state.base = candidates.first().map(|c| c.0);
                 }
-                craft_ui::ComboBox::from_id_salt("debris-create-base")
+                egui::ComboBox::from_id_salt("debris-create-base")
                     .selected_text(candidates.iter().find(|c| Some(c.0) == state.base).map(|c| c.1.as_str()).unwrap_or("Base NURBS"))
                     .show_ui(ui, |ui| {
                         for (id, label) in &candidates {
@@ -205,7 +205,7 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
     }
     let mut base = spec.base;
     ui.horizontal(|ui| {
-        craft_ui::ComboBox::from_id_salt("debris-base")
+        egui::ComboBox::from_id_salt("debris-base")
             .selected_text(
                 curves
                     .iter()
@@ -307,7 +307,7 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
         if !available.iter().any(|o| Some(o.0) == state.source) {
             state.source = available.first().map(|o| o.0);
         }
-        craft_ui::ComboBox::from_id_salt("debris-phase-source")
+        egui::ComboBox::from_id_salt("debris-phase-source")
             .selected_text(available.iter().find(|o| Some(o.0) == state.source).map(|o| o.1.as_str()).unwrap_or("Phase source"))
             .width(220.0)
             .show_ui(ui, |ui| {

@@ -12,7 +12,11 @@ use serde_json::{Value, json};
 
 use crate::{VectorcraftApp, menus};
 
+mod console_ansi;
 mod events;
+mod repl;
+pub(crate) mod remote;
+pub mod ui;
 
 const LIMIT: usize = 512;
 const COMMAND: &str = "python.invoke";
@@ -30,6 +34,7 @@ pub(super) struct Item {
     pub label: String,
     callback: Py<PyAny>,
     pub icon: String,
+    image: Option<ui::Icon>,
     pub bold: bool,
     pub italic: bool,
     pub color: Option<(u8, u8, u8)>,
@@ -38,6 +43,9 @@ pub(super) struct Item {
 
 #[derive(Default)]
 struct Host {
+    ui: ui::UiState,
+    menu_icons: std::collections::HashMap<Vec<String>, ui::Icon>,
+    menu_glyphs: std::collections::HashMap<Vec<String>, String>,
     observer: events::Observer,
     ready: bool,
     started: bool,
@@ -241,13 +249,14 @@ fn _register_menu(path: Vec<String>, before: String) -> PyResult<()> {
         }
         h.paths.push(path.clone());
         h.menus.push(Menu { path, before, callback: None });
+        h.ui.request_repaint();
         Ok(())
     })
 }
 
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, label, callback, icon, bold, italic, color, enabled))]
+#[pyo3(signature = (path, label, callback, icon, bold, italic, color, enabled, monochrome=false, icon_color=None))]
 fn _add_item(
     path: Vec<String>,
     label: String,
@@ -257,7 +266,10 @@ fn _add_item(
     italic: bool,
     color: Option<(u8, u8, u8)>,
     enabled: bool,
+    monochrome: bool,
+    icon_color: Option<(u8, u8, u8, u8)>,
 ) -> PyResult<u64> {
+    let image = ui::item_icon(&icon, monochrome, icon_color)?;
     host(|h| {
         if !h.paths.contains(&path) {
             return Err(PyValueError::new_err("menu does not exist"));
@@ -270,7 +282,8 @@ fn _add_item(
         }
         h.next_id = h.next_id.saturating_add(1);
         let id = h.next_id;
-        h.items.push(Item { id, path, label, callback, icon, bold, italic, color, enabled });
+        h.items.push(Item { id, path, label, callback, icon, image, bold, italic, color, enabled });
+        h.ui.request_repaint();
         Ok(id)
     })
 }
@@ -278,7 +291,7 @@ fn _add_item(
 #[pyfunction]
 fn _set_menu_callback(path: Vec<String>, callback: Py<PyAny>) -> PyResult<()> {
     host(|h| if h.menus.iter().any(|m| m.path == path) { Ok(()) } else { Err(PyValueError::new_err("a Qt menu needs its own custom menu title")) })?;
-    let id = _add_item(path.clone(), "Qt menu".into(), callback, String::new(), false, false, None, true)?;
+    let id = _add_item(path.clone(), "Qt menu".into(), callback, String::new(), false, false, None, true, false, None)?;
     host(|h| {
         let m = h.menus.iter_mut().find(|m| m.path == path).ok_or_else(|| PyValueError::new_err("a Qt menu needs its own custom menu title"))?;
         m.callback = Some(id);
@@ -288,6 +301,7 @@ fn _set_menu_callback(path: Vec<String>, callback: Py<PyAny>) -> PyResult<()> {
 
 fn install(py: Python<'_>) -> PyResult<()> {
     let module = PyModule::new(py, "vectorcraft")?;
+    ui::install(&module)?;
     module.add_function(wrap_pyfunction!(_log, &module)?)?;
     module.add_function(wrap_pyfunction!(_submit, &module)?)?;
     module.add_function(wrap_pyfunction!(_execute, &module)?)?;
@@ -323,16 +337,16 @@ fn error(py: Python<'_>, e: PyErr) {
     record(text);
 }
 
-/// Primary scripts directory, then each PYTHON_PATH entry in order. Empty entries
+/// Primary scripts directories, then each PYTHON_PATH entry in order. Empty entries
 /// never mean the current directory; aliases of the same file execute only once.
-fn startup_files(primary: &Path, extra: Option<&std::ffi::OsStr>) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
-    let dirs = std::iter::once(primary.to_path_buf()).chain(extra.into_iter().flat_map(std::env::split_paths));
+fn startup_files(primary: &[PathBuf], extra: Option<&std::ffi::OsStr>) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+    let dirs = primary.iter().cloned().chain(extra.into_iter().flat_map(std::env::split_paths));
     let mut paths = Vec::new();
     let mut files = Vec::new();
     let mut seen = HashSet::new();
     for (index, dir) in dirs.enumerate() {
         if index >= LIMIT {
-            return Err("PYTHON_PATH contains too many directories".into());
+            return Err("VECTORCRAFT_SCRIPTS_DIR and PYTHON_PATH contain too many directories".into());
         }
         if dir.as_os_str().is_empty() {
             continue;
@@ -352,20 +366,35 @@ fn startup_files(primary: &Path, extra: Option<&std::ffi::OsStr>) -> Result<(Vec
     Ok((paths, files))
 }
 
-fn scripts_dir() -> PathBuf {
-    if let Some(path) = std::env::var_os("VECTORCRAFT_SCRIPTS_DIR").filter(|p| !p.is_empty()) {
-        return path.into();
+/// VECTORCRAFT_SCRIPTS_DIR uses semicolons on every supported desktop OS.
+fn configured_scripts_dirs(value: &std::ffi::OsStr) -> Vec<PathBuf> {
+    #[cfg(unix)]
+    let dirs = {
+        use std::os::unix::ffi::OsStrExt;
+        value.as_bytes().split(|&b| b == b';').map(|part| PathBuf::from(std::ffi::OsStr::from_bytes(part)))
+    };
+    #[cfg(not(unix))]
+    let dirs = std::env::split_paths(value);
+    dirs.filter(|p| !p.as_os_str().is_empty()).collect()
+}
+
+fn scripts_dirs() -> Vec<PathBuf> {
+    if let Some(value) = std::env::var_os("VECTORCRAFT_SCRIPTS_DIR") {
+        let dirs = configured_scripts_dirs(&value);
+        if !dirs.is_empty() {
+            return dirs;
+        }
     }
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join("scripts"))).filter(|p| p.is_dir()) {
-        return dir;
+        return vec![dir];
     }
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts")
+    vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts")]
 }
 
 fn available_paths() -> Vec<Vec<String>> {
-    fn visit(path: &[String], items: &[menus::Item], out: &mut Vec<Vec<String>>) {
+    fn visit(path: &[String], items: &[craft::menu::Node], out: &mut Vec<Vec<String>>) {
         for item in items {
-            if let menus::Item::Sub(title, items) = item {
+            if let craft::menu::Node::Submenu { label: title, children: items, .. } = item {
                 let mut child = path.to_vec();
                 child.push(title.to_string());
                 out.push(child.clone());
@@ -428,10 +457,12 @@ pub fn ready() -> bool {
 }
 
 pub fn tick(app: &mut VectorcraftApp, ctx: &egui::Context) {
+    let remote_session = app.is_remote_session();
     // Unit harnesses must not execute a developer's personal startup scripts.
     if cfg!(test) {
         return;
     }
+    ui::refresh_window(app);
     let start = HOST.with(|h| h.try_borrow().is_ok_and(|h| h.ready && !h.started));
     if start && app.opening.pending.is_empty() && !app.file_dialog_open() {
         HOST.with(|h| {
@@ -464,8 +495,17 @@ pub fn tick(app: &mut VectorcraftApp, ctx: &egui::Context) {
                         h.initialized = true;
                         Ok(())
                     })?;
-                    let (paths, files) =
-                        startup_files(&scripts_dir(), std::env::var_os("PYTHON_PATH").as_deref()).map_err(PyRuntimeError::new_err)?;
+                    let primary = scripts_dirs();
+                    let extra = std::env::var_os("PYTHON_PATH");
+                    record(format!("Python startup {}: executable={:?}, cwd={:?}\n", crate::DELTA_REVISION, std::env::current_exe(), std::env::current_dir()));
+                    record(format!("VECTORCRAFT_SCRIPTS_DIR={:?}\n", std::env::var_os("VECTORCRAFT_SCRIPTS_DIR")));
+                    record(format!("PYTHON_PATH={extra:?}\n"));
+                    for (index, dir) in primary.iter().enumerate() {
+                        record(format!("Primary scripts [{index}]: {dir:?}; is_dir={}; userSetup.py={}\n", dir.is_dir(), dir.join("userSetup.py").is_file()));
+                    }
+                    let (paths, files) = startup_files(&primary, extra.as_deref()).map_err(PyRuntimeError::new_err)?;
+                    record(format!("Python startup resolved paths: {paths:?}\n"));
+                    record(format!("Python startup resolved files: {files:?}\n"));
                     // Add search directories in their configured order, ahead of site packages.
                     for path in paths.iter().rev() {
                         sys.getattr("path")?.call_method1("insert", (0, path.to_string_lossy().as_ref()))?;
@@ -495,6 +535,7 @@ pub fn tick(app: &mut VectorcraftApp, ctx: &egui::Context) {
     if active {
         HOST.with(|h| h.borrow_mut().observer.observe(&app.session));
         refresh(app);
+        repl::tick(app, ctx);
         let requests = HOST.with(|h| h.try_borrow_mut().map(|mut h| std::mem::take(&mut h.requests)).unwrap_or_default());
         for (id, uid, command, params, origin) in requests {
             let active = Python::attach(|py| py.import("vectorcraft")?.call_method1("_request_active", (id,))?.extract::<bool>());
@@ -537,19 +578,27 @@ pub fn tick(app: &mut VectorcraftApp, ctx: &egui::Context) {
                     }
                     Err(e) => error(py, e),
                 }
+                if remote_session {
+                    remote::tick(ctx);
+                }
             })
         });
         if HOST.with(|h| h.borrow().observer.pending()) {
             ctx.request_repaint();
         }
     }
+    ui::repaint(ctx);
 }
 
 pub fn command(app: &mut VectorcraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
     match id {
         "python.info" => Some(Ok(HOST.with(|h| {
-            h.try_borrow().map(|h| json!({"started":h.started,"version":h.version,"startupFiles":h.files,"logs":h.logs})).unwrap_or(Value::Null)
+            h.try_borrow().map(|h| json!({"revision":crate::DELTA_REVISION,"started":h.started,"version":h.version,"startupFiles":h.files,"logs":h.logs})).unwrap_or(Value::Null)
         }))),
+        "python.showConsole" => {
+            repl::open();
+            Some(Ok(json!({})))
+        }
         "python.showLog" => {
             HOST.with(|h| {
                 if let Ok(mut h) = h.try_borrow_mut() {
@@ -595,6 +644,11 @@ pub fn command(app: &mut VectorcraftApp, id: &str, params: &Value) -> Option<Res
         }
         _ => None,
     }
+}
+
+pub fn show_console(ctx: &egui::Context) {
+    let initialized = HOST.with(|h| h.try_borrow().is_ok_and(|h| h.initialized));
+    repl::show(ctx, initialized);
 }
 
 pub fn show_log(ctx: &egui::Context) {
@@ -643,8 +697,8 @@ pub fn draw_items(ui: &mut egui::Ui, path: &[String], clicked: &mut Option<(Stri
         Err(_) => (vec![], vec![]),
     });
     for (id, label, icon, bold, italic, color, enabled) in items {
-        let image = !icon.is_empty() && Path::new(&icon).is_file();
-        let text = if icon.is_empty() || image { label } else { format!("{icon}  {label}") };
+        let image = ui::item_image(id, ui.ctx());
+        let text = if icon.is_empty() || image.is_some() { label } else { format!("{icon}  {label}") };
         let mut text = egui::RichText::new(text);
         if bold {
             text = text.strong();
@@ -655,20 +709,21 @@ pub fn draw_items(ui: &mut egui::Ui, path: &[String], clicked: &mut Option<(Stri
         if let Some((r, g, b)) = color {
             text = text.color(egui::Color32::from_rgb(r, g, b));
         }
-        ui.horizontal(|ui| {
-            if image {
-                ui.add(egui::Image::new(format!("file://{icon}")).fit_to_exact_size(egui::vec2(16.0, 16.0)));
-            }
-            if ui.add_enabled(enabled, egui::Button::new(text)).clicked() {
-                *clicked = Some((COMMAND.into(), json!({"id":id})));
-                ui.close();
-            }
-        });
+        let button = match image {
+            Some(image) => egui::Button::image_and_text(image, text).image_tint_follows_text_color(false),
+            None => egui::Button::new(text),
+        };
+        if ui.add_enabled(enabled, button).clicked() {
+            *clicked = Some((COMMAND.into(), json!({"id":id})));
+            ui.close();
+        }
     }
     for title in children {
         let mut child = path.to_vec();
         child.push(title.clone());
-        ui.menu_button(title, |ui| draw_items(ui, &child, clicked));
+        let button = ui::menu_button(ui, &child, egui::RichText::new(title));
+        egui::containers::menu::SubMenuButton::from_button(button.right_text(egui::containers::menu::SubMenuButton::arrow_atom(None)))
+            .ui(ui, |ui| draw_items(ui, &child, clicked));
     }
 }
 
@@ -680,6 +735,7 @@ pub fn entries() -> Vec<menus::MenuEntry> {
                     .iter()
                     .map(|i| menus::MenuEntry {
                         path: i.path.clone(),
+                        shown_path: i.path.clone(),
                         label: i.label.clone(),
                         command: Some(COMMAND.into()),
                         params: json!({"id":i.id}),
@@ -714,6 +770,20 @@ mod tests {
             let calls = globals.get_item("calls").unwrap().unwrap();
             assert_eq!(calls.len().unwrap(), 1);
             assert_eq!(calls.get_item(0).unwrap().get_item(0).unwrap().get_item("name").unwrap().extract::<String>().unwrap(), "AREA");
+            // The REPL imports the same live module and keeps variables between submissions.
+            let ns = repl::new_namespace(py).unwrap();
+            let push = ns.bind(py).get_item("_push").unwrap().unwrap();
+            let submit = |source: &str| push.call1((source,)).unwrap().extract::<(String, bool)>().unwrap();
+            assert_eq!(submit("vectorcraft is vc"), ("True\n".into(), false));
+            assert_eq!(submit("value = 40"), (String::new(), false));
+            assert_eq!(submit("value + 2"), ("42\n".into(), false));
+            assert!(submit("def f():").1);
+            assert!(submit("\treturn value").1);
+            assert!(!submit("").1);
+            assert_eq!(submit("f()"), ("40\n".into(), false));
+            assert_eq!(submit("vc.get_object_tree()[0]['name']"), ("'AREA'\n".into(), false));
+            assert!(submit("raise SystemExit(3)").0.contains("SystemExit"));
+            assert_eq!(submit("value"), ("40\n".into(), false));
             // Do not retain a test writer or callbacks beyond this test's host.
             let sys = py.import("sys").unwrap();
             for stream in ["stdout", "stderr"] {
@@ -728,18 +798,64 @@ mod tests {
     fn startup_order_deduplicates_and_skips_empty_and_missing_paths() {
         let root = std::env::temp_dir().join(format!("vectorcraft-python-paths-{}", std::process::id()));
         let a = root.join("primary");
-        let b = root.join("second");
+        let b = root.join("second with spaces");
+        let c = root.join("extra");
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
+        std::fs::create_dir_all(&c).unwrap();
         std::fs::write(a.join("userSetup.py"), "# first").unwrap();
         std::fs::write(b.join("userSetup.py"), "# second").unwrap();
+        std::fs::write(c.join("userSetup.py"), "# extra").unwrap();
         let extra = std::env::join_paths([b.clone(), a.clone(), PathBuf::new(), root.join("missing")]).unwrap();
-        let (_, files) = startup_files(&a, Some(&extra)).unwrap();
+        let (_, files) = startup_files(std::slice::from_ref(&a), Some(&extra)).unwrap();
         assert_eq!(files, vec![a.join("userSetup.py").canonicalize().unwrap(), b.join("userSetup.py").canonicalize().unwrap()]);
+        let configured = format!(";{};;{};{};", b.display(), root.join("missing").display(), a.display());
+        let primary = configured_scripts_dirs(std::ffi::OsStr::new(&configured));
+        assert_eq!(primary, vec![b.clone(), root.join("missing"), a.clone()]);
+        assert!(configured_scripts_dirs(std::ffi::OsStr::new(";;;")).is_empty());
+        assert_eq!(configured_scripts_dirs(a.as_os_str()), vec![a.clone()]);
+        let extra = std::env::join_paths([c.clone(), b.clone()]).unwrap();
+        let (paths, files) = startup_files(&primary, Some(&extra)).unwrap();
+        assert_eq!(paths, vec![b.canonicalize().unwrap(), a.canonicalize().unwrap(), c.canonicalize().unwrap(), b.canonicalize().unwrap()]);
+        assert_eq!(
+            files,
+            vec![b.join("userSetup.py").canonicalize().unwrap(), a.join("userSetup.py").canonicalize().unwrap(), c.join("userSetup.py").canonicalize().unwrap()]
+        );
+        std::fs::remove_file(c.join("userSetup.py")).unwrap();
+        std::fs::remove_dir(c).unwrap();
         std::fs::remove_file(a.join("userSetup.py")).unwrap();
         std::fs::remove_file(b.join("userSetup.py")).unwrap();
         std::fs::remove_dir(a).unwrap();
         std::fs::remove_dir(b).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
+}
+
+/// Add Python menu nodes to the framework tree. Existing submenu paths are matched by English names.
+pub(crate) fn menu_nodes(path: &[String], nodes: &mut Vec<craft::menu::Node>) {
+    let (items, children) = HOST.with(|h| {
+        let h = h.borrow();
+        (h.items.iter().filter(|i| i.path == path).map(|i| (i.id, i.label.clone())).collect::<Vec<_>>(),
+         h.menus.iter().filter(|m| m.path.len() == path.len() + 1 && m.path.starts_with(path)).filter_map(|m| m.path.last().cloned()).collect::<Vec<_>>())
+    });
+    for node in nodes.iter_mut() {
+        if let craft::menu::Node::Submenu { label, children, .. } = node {
+            let mut child = path.to_vec(); child.push(label.clone()); menu_nodes(&child, children);
+        }
+    }
+    for label in children {
+        if nodes.iter().any(|n| matches!(n, craft::menu::Node::Submenu { label: l, .. } if *l == label)) { continue; }
+        let mut child = path.to_vec(); child.push(label.clone());
+        let mut nested = Vec::new(); menu_nodes(&child, &mut nested);
+        nodes.push(craft::menu::Node::submenu(label, nested));
+    }
+    let root_action = if path.len() == 1 { root_callback(&path[0]) } else { None };
+    for (id, label) in items {
+        let label = if root_action == Some(id) { format!("Open {}", path[0]) } else { label };
+        nodes.push(menus::named(label, COMMAND, json!({"id":id})));
+    }
+}
+
+pub(crate) fn menu_roots() -> Vec<(String, String)> {
+    HOST.with(|h| h.borrow().menus.iter().filter(|m| m.path.len() == 1).map(|m| (m.path[0].clone(), m.before.clone())).collect())
 }

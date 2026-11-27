@@ -192,7 +192,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Hydra Object",
             [],
             None,
-            "{spec: {scene, camera?, renderer?, frame?, width?, height?, yaw?, pitch?, distance?, target?, fov?, frameScene?, samples?, iterations?, timeout?}, x?, y?, displayWidth?: pt} create a USD-backed image with transparent cache -> {id}",
+            "{name?: string, spec: {scene, camera?, renderer?, frame?, width?, height?, yaw?, pitch?, distance?, target?, fov?, frameScene?, samples?, iterations?, timeout?}, x?, y?, displayWidth?: pt} create a USD-backed image with transparent cache -> {id}",
             has_doc,
             create
         ),
@@ -218,6 +218,7 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 fn create(s: &mut Session, p: &Value) -> Result<Value> {
+    let name = crate::cmd::create::object_name(p, "name", "hydra.create")?;
     let config: Spec = serde_json::from_value(p.get("spec").cloned().ok_or_else(|| bad("hydra.create", "spec is required"))?)
         .map_err(|e| bad("hydra.create", e.to_string()))?;
     config.validate().map_err(|e| bad("hydra.create", e))?;
@@ -246,7 +247,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         };
         let mut node = Node::new(id, NodeKind::Image(Box::new(image_object)));
         let filename = std::path::Path::new(&config.scene).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "USD".into());
-        node.name = Some(format!("Hydra — {filename}"));
+        node.name = Some(name.unwrap_or_else(|| format!("Hydra - {filename}")));
         store(&mut node, &config)?;
         doc.images.insert(image.key, image.blob);
         doc.insert(parent, usize::MAX, node)?;

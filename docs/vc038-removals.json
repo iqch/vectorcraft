@@ -1,0 +1,604 @@
+[
+  {
+    "path": "apps/vectorcraft/src/caps_lock.rs",
+    "sha256": [
+      "04c1597831162fb3b8acd604746c4a410d8f7d33500e6d3e07f40731267a980f",
+      "5ec2b433adef4ac54fbebd6fe52b305b08ba163bba7ce49b1d2face91e03df2e"
+    ]
+  },
+  {
+    "path": "apps/vectorcraft/src/control_server.rs",
+    "sha256": [
+      "493441640336e9cfefb249fc1eb5f27b80b31cf09f2f91e697063960b316a2e3",
+      "c149f15db101f9fcb97988f774fd9209b3ee91c9542483fd5823b763046c3c8b"
+    ]
+  },
+  {
+    "path": "apps/vectorcraft/src/control_server/tests.rs",
+    "sha256": [
+      "1e6946a0c7b007303446f4aff56ed43e1b1085b12052275ba49500334060aab0",
+      "cfe50113a4f3750c5dcbc26a5257e6addc33c71c732a90a3508cbed9db0745b9"
+    ]
+  },
+  {
+    "path": "apps/vectorcraft/src/mac_menu.rs",
+    "sha256": [
+      "4c414e562f6c1ee056a6760ffd287e0de2bb9edab9ccd7eddaca953aa5bcb59f",
+      "ca6cd3e06c150a8c0e3ea779cf40cdcadffd8e4b8cb37b76c455f3d2420a88fb"
+    ]
+  },
+  {
+    "path": "apps/vectorcraft/src/mac_save_format.rs",
+    "sha256": [
+      "6a26891151161c29a2692e6abd5fdfce1939665920513458f62309582a8f8a97",
+      "6f6f33bfec40dad9a0498d14755bd8c46d29e8bddcc14b2b3eb08bbcd86fd859"
+    ]
+  },
+  {
+    "path": "apps/vectorcraft/src/mac_screen_color.rs",
+    "sha256": [
+      "887f4fe689ac76bdf44b14ae6a033dce909451c2e1c0a79d231bb2a153c10039",
+      "c2c93755b88e2a85ef1d8123b8e4aece10f3cd1ad4f85722afe713ebfd117371"
+    ]
+  },
+  {
+    "path": "apps/vectorcraft/src/portal_save.rs",
+    "sha256": [
+      "6afef3c351d8bf2ccf849034cd41c5436fd752b23bc6557494823e21c5666404",
+      "6bc240e426392a8a4c6aa570565cc84f51a926741bc226910dcafcfa51149fb3"
+    ]
+  },
+  {
+    "path": "apps/vectorcraft/src/titlebar.rs",
+    "sha256": [
+      "2edfd23d8b9e65d07c13163cc2e35f39dce5d71c822f0ba46d987743bc152298",
+      "bc6947108c3c55d648ba76270d89b46b7baea7a59568c0a221f963aab55870fe"
+    ]
+  },
+  {
+    "path": "apps/vectorcraft/src/window.rs",
+    "sha256": [
+      "2a9d39d515e6ecda0f884377e89627bdff27822e3b39b33a29668744c3fd634f",
+      "ed72f11b08075bafd4a1844f8f146a1a0d0980016eea3bee649b5147976da224"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/access.rs",
+    "sha256": [
+      "16abe573c867d039297fe90cff1832960906caedfd98021f838874fac581c0b7",
+      "72730b00b9fade6829f7ba214d345f38907f1355419ae63ff787519d014a7efd"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/container.rs",
+    "sha256": [
+      "b3e4c1be4d4640483479374b26df60c750d19387a403a7e939d13bde1e6b36a2",
+      "fc5baf49929d17e63d941750d1e9f5c292b71694ac4a9d3182c58e5e180b7f5c"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/geometry.rs",
+    "sha256": [
+      "90b552d1372d4dcdb81525a44715668faabe40f42bc427c14d3de4685b203931",
+      "f216918caf70e8becbb6e9120e8ee7ccb3146cfd064006c28d946e5382d36085"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/model.rs",
+    "sha256": [
+      "0ab8f4f9229039c123c120564b867663b7dee2e530688fa41a62d0d3e5fd375b",
+      "8ad405172a3f8044e19d8e70503adf72d9710d2d64bddb3b66606bfccbecc703"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/model/bounds.rs",
+    "sha256": [
+      "5dd838a4d8ae34849266eab27e8ea1a2468351f5c5de3a1cf56c1c3823f26ed4",
+      "ee3078d4d3af1b50f3ef539f60fb48d830ee2819be3d6e60a0df133929f91be9"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/model/read.rs",
+    "sha256": [
+      "2cc72f96c6b4dbd140f37528e5b40e61000a9be07edf6f8133ddd518cd9ee6e6",
+      "9349c5ea79ca14562e2ee6c9b62900529ac5db81a03afb24ba17b018bf8aa97b"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/overlay.rs",
+    "sha256": [
+      "8dbe95b2729586236565bbdbcef47219a895389b79014838e2f523c25f877e1f",
+      "fba53e61068443933de6304f9595b7de8b722e7692666bb9d5ac7ef282836ec9"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/paint.rs",
+    "sha256": [
+      "b51dced004289e217a1272b1315e48edeff294bbce9617c26d48603cffb066ca",
+      "e0fedd1a515c392ab4f9421821d401378b4a3c37b40bde61037a5d231900c5a6"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/preview.rs",
+    "sha256": [
+      "c9f3a8df05b635c46870d72d55c3e47fcd5c5ffd7b64e9799f51c48bf2f841a7",
+      "dc547ef131f368b6bfae29bc10e1aecdfdea306862aa25de4f89eb2def0aa5f6"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/raster.rs",
+    "sha256": [
+      "e18764a432484a1e3b6fe176c93670968dfbae03841f160009c32228cf1c8f61",
+      "e247bcc2b4bffe04bf0135031c2cd6e4b3a8b60e6d6ce775b88145cd5d69808d"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/shapes.rs",
+    "sha256": [
+      "d11997994db7770623ad43466806934edbd2d2f9ed6761a0ef0d0e89d0749f1f",
+      "dc400eb91b21b9d27ccd9425df5e41a6a1eed4d5d89944a6fcd0a287ff1df9b4"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/stream.rs",
+    "sha256": [
+      "c804ab1a1a193d68319f9a7138fba32da3c2a6bc71ea01989c52480a8c2f279b",
+      "fbf3b2813984267f95706811f7f164152ee222823f14afab9692851346ef9582"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/synth.rs",
+    "sha256": [
+      "5067d5079e61f9e8ed108ee2ea6ef0c02aed0ff12b121ecf42707916b84f95d5",
+      "f2c8041886051d97b0e69ed598acb50befce6fc2aacd57593866d65f2ae7950d"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/tests.rs",
+    "sha256": [
+      "53b5ffb94fc056143ebe70fb09ef64d371c74d8dc2da6b917aceca686308870e",
+      "d4fc699817eaf6be75c40c17c922ea0632659f2307c71d207fc042fd4ce84fec"
+    ]
+  },
+  {
+    "path": "crates/affinity/src/text.rs",
+    "sha256": [
+      "461e46a34854e8391911fd6fc12d6e635e143b5e23321f09462f4d74aac0eeb7",
+      "e66edcb3ecdea7002ae5399a375b9f998342924d86e660c9792c3c5ff9ba23bd"
+    ]
+  },
+  {
+    "path": "crates/cad/src/writer.rs",
+    "sha256": [
+      "1c60fa0504d232c61dac8896328aeaaf6b6e1868b780a65dd27d707fc5a9d020",
+      "659e4971d9dba38fa844f4abb9c74889670ae9ed7f892307781e83678136940c"
+    ]
+  },
+  {
+    "path": "crates/metafile/src/emf.rs",
+    "sha256": [
+      "0dccd0929e47236d4e11e69970b347259484d6824be4db8b267005878863bf42",
+      "82d0e640ac6381e82ad6b85ead4108e0d867255ca82144d6238ec1861b53afba"
+    ]
+  },
+  {
+    "path": "crates/metafile/src/import/emf.rs",
+    "sha256": [
+      "c929b99a54ec736e0371f0f3e07572c63b9b4ce7a18ff3b57bde0b2a00b0cefe",
+      "d4daf9a8cda7218f16359c94f653805159c7af6cbea0e6e3a97e10e4dff1f0dc"
+    ]
+  },
+  {
+    "path": "crates/metafile/src/import/wmf.rs",
+    "sha256": [
+      "4db9759e48472ed803b285f21f776c468633af2891f4ccaa94363d527a10c1ab",
+      "624c29a76b010db6f562d53f0c5ab491e884b98894bf3dcb294400b350fb9c74"
+    ]
+  },
+  {
+    "path": "crates/metafile/src/wmf.rs",
+    "sha256": [
+      "60866442b51f202e914897ad8601a341ea6890753cb4f18f04fe805271288bf7",
+      "f734bfa079101c48f1deff0cd8962e978352c6a116bc65bf8eb6254446baf5f1"
+    ]
+  },
+  {
+    "path": "crates/pdf/src/presets.rs",
+    "sha256": [
+      "028435efea49dbc741ef2730c6e54499d0b1db57c311f41a74f28ea7d35cc6b7",
+      "467c7e96f2a2a769aa9518ffa8443f8f37567fd23ff0216abbc3a89cd0dcc33d"
+    ]
+  },
+  {
+    "path": "crates/pdf/src/tests/presets.rs",
+    "sha256": [
+      "318e4baacac642c34c93fbe5956203946326a8ef5a998004c5079aa8d9905be0",
+      "f58cd1c3a40198763a09192221f77062c7e03808720bfc10ef3201e0ebaff165"
+    ]
+  },
+  {
+    "path": "crates/svg/src/import/spread.rs",
+    "sha256": [
+      "146b85778127f49cf734a0f053c407f86b8f817159099210353ac8a6f17d7705",
+      "6764628ffa5800fd18d6852498189a01ec43b85eb190958e046bc97e4d5ae3a6"
+    ]
+  },
+  {
+    "path": "crates/text/src/fontconfig.rs",
+    "sha256": [
+      "bce00c14f5a81b4ac9986f2b7ae5fe2385322a702e6522023dae09dc34fe1641",
+      "c0baac2f6a05d634815dd733f4722f694465b01a54808b7f3322d20795aa5470"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/addons/pen/tests.rs",
+    "sha256": [
+      "5c8b9e063c3ce6e9ede7bc9cfd084bd74d8a1bca41b714b240e75147c088f687",
+      "972e70b2119aa7c7fa4821667fd9394be00e62fc7e21250ef0c7c6f419297c21"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/app/clipboard.rs",
+    "sha256": [
+      "5f36dc29f5b97ffc7aa1b3332511fd5739bfa80a1a9d87db962522f022a63b72",
+      "9e87c2a1cb3cd9b2e9c4ffe7b1738ab940cba2ae92883d5dbfcccd7c8a7ede4b"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/app/ime.rs",
+    "sha256": [
+      "1c9955fe8f948fc632112960f39ed4c532efd3157bbb2ffa02aacdba0dff72c1",
+      "26bb26845e171609327d69bd655c45bf7d214c7c5fe232fd73429d6d1d48de64"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/app/screenshot.rs",
+    "sha256": [
+      "1bac3b9b1c41c38c59dcf2885ed668bd75567884872f3b01b1fec7a411a23b11",
+      "d68da0b39c4f8cd3254e3edc25048b1a61794abb12e6568f232e24bda9f98c30"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/canvas/context.rs",
+    "sha256": [
+      "0b79816c88b6ad8ddb70fac5f962937a6e067f93f6dffb9e22368b51580c2f3e",
+      "1307d6f124aa611b9dfbc139ad59cb46b6bd4563269bf2d6dac1debbec4e7929"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/canvas/drag.rs",
+    "sha256": [
+      "38660b8187e06cba5a564042d6b6ff5976fb4af4674396a2ef87e562ef7da412",
+      "b3dea16c1070efb5c9f21a2a601318dd7dcdb3b4dadebb1c79cb5b4ccf669a54"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/canvas/input.rs",
+    "sha256": [
+      "3b61dfbc5c0a29c0009925776b1619353556e956dd17952b850dfcf91c3ae14d",
+      "4e3a1d3a30bc98e46e049c0e29c1deb314c16670a398ee4816edd330aae53e6f"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/canvas/tool_overlays.rs",
+    "sha256": [
+      "5efdada60d73b84b0b76da31fc197ca0f99ed37a6e44ef014c5295602057ab7e",
+      "b28eda3d420054e9a7a5c0530c36e47534378f4a90d0ad392631f5969a3285c3"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/canvas/view.rs",
+    "sha256": [
+      "d387e04b9938810de7d6d9654569f638f82768b79c3b214712e135b0e12a38ac",
+      "f10df8a5233bdef423e46524837bd6d334114ce782a12012b57b853560e35cfe"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/clipboard_probe.rs",
+    "sha256": [
+      "9a594e05e0cc83add9ccd3576a46bf1a48cfa2d716f74edd4bb590e46a036fc4",
+      "e43ea02e0b61f11e43a9cbdd92d40b5e1e9767237e014fb807a757dbb429605f"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/clock.rs",
+    "sha256": [
+      "1634db85e97655c94356c6980e8bb55832cb5ed4e3af2aaefc2130961f7adb31",
+      "5268333ce1c0952acd927cdc4fb5a92015423a42d60d38b397f825d9e84bb373"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/dialogs/about.rs",
+    "sha256": [
+      "07a9625645d18194750b95f17e61b093c19bdb344888395d340caccf041cf47f",
+      "769f82be379417512979b8e481826f61875b9ed08a7c3de697fb341e3c47273d"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/dialogs/modal.rs",
+    "sha256": [
+      "de82bcdd67853ca0b9b1c45f6e4b7711da520093742ec6bc18cb4061df91d432",
+      "f3157ed6d86bde1b9082a67a895e1da25224ac8e50cc3971757d7fdbd4b6933e"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/dialogs/recovery.rs",
+    "sha256": [
+      "6389f10ef8f8e460a224ed83c5c7297f950569644ee19cdff2525d9ec653d977",
+      "f3037f4628a5c5a3762212b220a0d7b5e0f1aa04b06113c9ea4a48900be260e6"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/dialogs/save_changes.rs",
+    "sha256": [
+      "4606568f11a500ae7555f5979078fa19155114148ea4d22868b8cb5a9a7b9f85",
+      "ebb4e726b8b35ee05c36d3efb7c6224a74e35c49a0daf155854e48f43bd2ca2d"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/dialogs/tests_save_for_web.rs",
+    "sha256": [
+      "88ba879d6196ad24d456369349376c882240f44f01527e78e35bf38e6116cf2c",
+      "b1282dc2171d585a4ad2e60a19243640915684af7005eef1237546c9c1801f22"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/dialogs/tests_scale.rs",
+    "sha256": [
+      "827487dc94e7415cdfd48eeb17d70af44b7d6ae700ed2d7555a9c8c2b854327a",
+      "d8fa57a9f20a49e6cd63c991ffd6b8cef7cbc2901624f4fef66f1e1d3e79694d"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/dialogs/tests_svg_options_range.rs",
+    "sha256": [
+      "558ace42290d132cff411b9925d5b793c2c47e4891ee5eda2a120934cb5ffdfb",
+      "8ae7257f14a4ad464090fa6e33784afe15d740baa6b3b171b22e6894c27d797f"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/dialogs/trace_presets.rs",
+    "sha256": [
+      "f17fa628831f8dff71b79068fd430abc3a5a4ea21b96527f0b2d3a13488d6dd9",
+      "f2628232241855f4d98cbfec655402eec12a27c60323f720be0922f85681a4d8"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/document_drag.rs",
+    "sha256": [
+      "97c99e7ca4c2fe54a8278d176be095c3e7a5862d339b9fc97259e2b696cb4937",
+      "c0d96c8969d11b674193247abe56e71f2c0ebd3f29b8a312d9e44e5605b210c0"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/i18n/catalog.rs",
+    "sha256": [
+      "5232ae199099720d28bfafbd7b1c13db55fdef62e790a6a55bdb8e60b6596f0f",
+      "843895a7ca4d49236801ae0eb2942a5e19bf7c62123fa6f3975025302cce290b"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/ime.rs",
+    "sha256": [
+      "40557e1d36d32e97d1a73eb576dc054c9dc0ebd8f8597535f4d98ed5fdf33b2f",
+      "73576994d318b949825b01af5c505a0816983ab5368a6c3e128f910fe5c7d9ee"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/menus/bar.rs",
+    "sha256": [
+      "4d53032a20062c2182b60ce36905802add5792f538139fac154df47830f411d0",
+      "83210aa3453b9645a746434cc858f225c135fcb0a1de4af6a4728eac3bc673f8"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/native_menu.rs",
+    "sha256": [
+      "7b8205ef78d69316a1c5c3e50a5249c29a953ad8f79bed57f271d3ebac6367dc",
+      "c53886032cf1fef44fefeb6daae02a1c788bfe0035c6f4f7f3124275e0a256a7"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/panels/swatches/body.rs",
+    "sha256": [
+      "b66a36c53d9332f24935bf36f015cd80eef8a46c5bdcb55adbebfeba67960246",
+      "cf76b6f8d4c78eb7cd269b283b218e5c4d989ade3382af9c570798c51ecfe81e"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/panels/swatches/tiles.rs",
+    "sha256": [
+      "81ead3bf4d66b4711765d0169086654c9150b8997938f85aa8a9ad92b27133cf",
+      "e17587675d2690e6f4c415ac82f30b8093cb2d9d0c83ebd8bd315301a18e4bbf"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/panels/tests_fontsize.rs",
+    "sha256": [
+      "21efd0cdd833d753e6fa413ada17208f1693e486b0fbf109c0c4d633894f8e9b",
+      "e6c58c2844296e35e04040bf2a3c022b1b960a563d4c618d40861e3b926ca5a8"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/picks.rs",
+    "sha256": [
+      "97411c2fb1342c25cea25ee317c24175fe2f86178bf81ad9db036af719508abc",
+      "ffcb46c7e8c3f627a6d7cc79c67a846e242979172f3e5c04e780f947cabe74f5"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/scrub.rs",
+    "sha256": [
+      "26dd3c00273788f1153f7d5dc18d017af78b2681ddcc483eca855f81b39ae7a6",
+      "e614267e0fcee1ceafaf86457b87daff4ed0917649498267010c2b3a0a86a8cb"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/shortcuts/paste.rs",
+    "sha256": [
+      "c46ca8da0d3af03014c4abfbe7cb1baf9a95fe94faaeef4df274176645c365ec",
+      "dc4bd92bec77918f76a142d60e94e8a8085276fb819fc9af5c49b546c9220261"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/shortcuts/typing.rs",
+    "sha256": [
+      "9cde858d596188a05d5a53a8744440029118e6c59964fc385181279f8b858bb0",
+      "cbaa5e63ff6b1905ca1540db0128d05f6e953301ecd31cd5eae9e56a477fd4fa"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/tests/docsetup.rs",
+    "sha256": [
+      "ba7ff1910d6dbebfa2c7ffcfb9411181ccda3091b492ba698c9e4444cdb855e5",
+      "d07668c486a3c127d616ec45504ad8c7dfe40a9c45d7d4d8d6c96c6e4c1f9cbc"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/tests/screenshots.rs",
+    "sha256": [
+      "1939b4716e61d2b1b399f0bdc05d94b2f559f89db0e55ec2c0a120bb4ed07271",
+      "8461cdb0a49f4ce67933a2c1489e24c4ff7b8c503b3c71017dd1d3e6d9a3fd7b"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/tests/sysclip_probe.rs",
+    "sha256": [
+      "1bba62a97c95d71ff8646ad2950aeb1fa65fe0b7ad950ac84f0f067712eae0bc",
+      "3a8f428979a98c5c2c100a33a2e247af83df64d76b3bfb4bb513145fd93fd10a"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/tests/tab_overflow.rs",
+    "sha256": [
+      "30e7abd7d737734b9c741ac3043644d6ac323447585d2de17aad65694cfa8cae",
+      "eaeb83e99e7b79d13891b42f7932686273eeadaf5e8565cbb7b407041594e59c"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/tests/transparencygrid.rs",
+    "sha256": [
+      "7fd4facd17e2507135954cc460efd96f617c8093bc1cb77a31aedf7b836fb27e",
+      "a217cbf00628103a3c1c139e67b8dbc2d95e5cd41d5f087eb175caccfe12640a"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/tests/widthtool.rs",
+    "sha256": [
+      "9cedf27c3b8c06b61dfce264905d5fb4ff24d7b2e31db4cd6d0cd1e3a9a3978f",
+      "afa87d86be0d40039a184d8bc6a93471372b50fa40afa189272bdc153af9d1b4"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/titlebar.rs",
+    "sha256": [
+      "8571592918a325001707ef326c848bd9a0f969006ceec50fcd6aa55691b46688",
+      "b99310bc2eb127abaff17b18fe7a90a59d8267a7705aba5902d4f66a83d49bb3"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/tools_float.rs",
+    "sha256": [
+      "63f31d9b0bb351a606b4397eb865ceb00d796a5c628f8b33bd02a3ec929b6e79",
+      "e00b9a4543cf56ab7f35be452e6850684bd198e479261898538abc53837db8a3"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets.rs",
+    "sha256": [
+      "d2dab84e99529f057f8afc1e28a2cbc86f920446cf14260c7c9404650e198f27",
+      "d39d9715e593dddaeb549c046653fbf119f744676ed8569113cbeb3e4faa06dd"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/blend.rs",
+    "sha256": [
+      "06d2082400f4b2057f7f72a957a6432deaea8eeaa7ad8bdb0c90686e20033fe1",
+      "f2d5d47fb5b2e70044a3726feb4abbc9e9af3aaac5dd6b983ae3a4afcdf0e785"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/buttons.rs",
+    "sha256": [
+      "417c0dffeae2e7613d2a511f4737be01767754c4c4bd27e3e17e1c9d166a98ba",
+      "9df449862d848abd7ae6bc0cc2e38d318d65f737f85a968436cb0bb974a68b26"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/chips.rs",
+    "sha256": [
+      "040362ce1b984f2c2fbe88018ab84f0c0457a8dea1ef384d4f6a6948d5712c56",
+      "ece2365c93415ca35914263d12a1839f34cb33fb65f7af7bb11939f4c49e2ae6"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/color.rs",
+    "sha256": [
+      "792cf591343bf9aae3b655a1224912284ff3ce1e94d57a9f1a175bf4f957e08a",
+      "ea4a29bb61d29039b3ed1d651e14773c337a59db753520282bc23f4b4d2ab98c"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/drag.rs",
+    "sha256": [
+      "4207569e6951b7105973f9149910644300fbbb37c76467f8a1144a137afd7b15",
+      "83dce742c797649b146a5f75f794f9b3093bdb13c733146463a7c1ece35c07d8"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/dropdowns.rs",
+    "sha256": [
+      "1073ea58604eccd6041899a64ca6d8687be249894bce8dc221bd98fae34b88b0",
+      "69342a24fba36b96ee7f5ffe3eb113bf17e011e5540bf702e2e4cd1d628e904a"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/labels.rs",
+    "sha256": [
+      "b1f5fccf17167755ae4d963554ad806400e7ba8ded662cd54b80f2439a23c0b9",
+      "e4a595e150aa3f549e407636849923b082323ad96383a41f3045f07e74490719"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/look_tests.rs",
+    "sha256": [
+      "7a06218e695b3921367090838ef98d175267b12eb46adcc9a5bf49e00b66476f",
+      "b248fea390cf75a23332bafbb2519e01622a916ee3e1eea6ab28c5fa23d59344"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/numeric.rs",
+    "sha256": [
+      "48081fa2546604c9e3e089d10f50173aa551291ed5febae4911310aab1e9ca47",
+      "c63ea1e2551e671095c95074b2853be7b91d1b4caa6e9dba2dfa990174603826"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/panel_chrome.rs",
+    "sha256": [
+      "2ac9154d778273e3cf717770f696eb6425f2696172bd649a7ad7393e9312178f",
+      "e20fd9c26bc02d754a3e271c25bd23b961d981e049a6a2ca71873b8a513081be"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/text.rs",
+    "sha256": [
+      "937e3360a8504a8348ce0dff66ed0703a82419f17b5297568084bb5511777eeb",
+      "da008d51384b045ec3ceb0ac81e60b9ab1e68ac981b4f3185e6de6f98e24e1f0"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/src/widgets/toggles.rs",
+    "sha256": [
+      "16f95efe012f3f0341067fac18f12746f26d6f8f14a4cfbc0418757748cbef2b",
+      "1b1a5173aa57fbd20dc3be1691437af82342e8a678ca8c10c9de192f979ce543"
+    ]
+  },
+  {
+    "path": "crates/ui-egui/tests/font_wheel.rs",
+    "sha256": [
+      "6fa67708d78f18d84a2979170b1fabf3a0a51c376bf92e044d81c261ffcbf31e",
+      "c5c8d9b3e476c3657c7badd15711654c8d4373e09e6cf5db8e0ac57d4ad40a80"
+    ]
+  }
+]

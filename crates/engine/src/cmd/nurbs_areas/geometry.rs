@@ -1,10 +1,10 @@
 use super::{
-    Affine, Appearance, Arc, Areas, Color, Document, LiveShape, Material, MaterialRef, Node, NodeId, NodeKind, Paint, PathData, Result, Shape, bad,
+    Affine, Appearance, Arc, Areas, Document, LiveShape, Material, MaterialRef, Node, NodeId, NodeKind, Paint, PathData, Result, bad,
     data, material, source, store,
 };
-use vectorcraft_doc::nurbs_areas::{Area, MAX_AREAS};
+use vectorcraft_doc::nurbs_areas::Area;
 use vectorcraft_geom::FillRule;
-use vectorcraft_pathops::{self as po, Shape as Input};
+use vectorcraft_pathops::Shape as Input;
 
 pub(super) fn inverse(frame: Affine) -> Result<Affine> {
     let inverse = frame.inverse();
@@ -29,12 +29,7 @@ fn input(doc: &Document, id: NodeId) -> Option<(vectorcraft_geom::nurbs::NurbsPa
 }
 
 fn outline(input: &(vectorcraft_geom::nurbs::NurbsPath, Affine, bool)) -> Result<PathData> {
-    let mut bp = input.0.to_bezpath(0.025).map_err(|e| bad("nurbs.areas", e.to_string()))?;
-    if input.2 {
-        bp.close_path();
-    }
-    bp.apply_affine(input.1);
-    Ok(PathData::from_bezpath(&bp))
+    craft_nurbs::areas::outline(input).map_err(|e| bad("nurbs.areas", e))
 }
 
 fn changed(before: &Document, doc: &Document, id: NodeId, spec: &Areas) -> bool {
@@ -120,98 +115,14 @@ fn local_material(doc: &Document, spec: &Areas, owner: NodeId, reference: Materi
     if reference.owner == owner { spec.materials.get(&reference.key).cloned() } else { material(doc, reference) }
 }
 
-fn candidates(old: &[Area], region: &po::Region, comparisons: &mut usize) -> Result<Vec<(usize, f64)>> {
-    let anchored: Vec<_> = old.iter().enumerate().filter(|(_, f)| region.contains(f.seed)).map(|(i, _)| (i, 1.0)).collect();
-    if anchored.len() == 1 {
-        return Ok(anchored);
-    }
-    let mut result = vec![];
-    for (index, previous) in old.iter().enumerate() {
-        let Some(bounds) = region.path.bounds().zip(previous.outline.bounds()) else { continue };
-        let overlap = bounds.0.intersect(bounds.1);
-        if overlap.width() <= 0.0 || overlap.height() <= 0.0 {
-            continue;
-        }
-        *comparisons = comparisons.saturating_add(1);
-        if *comparisons > 4096 {
-            return Err(bad("nurbs.areas", "area correspondence exceeds complexity limit"));
-        }
-        let intersection = po::try_boolean(&region.path, FillRule::NonZero, &previous.outline, FillRule::NonZero, po::BoolOp::Intersect, 0.025)
-            .map_err(|e| bad("nurbs.areas", e.to_string()))?;
-        let area = intersection.to_bezpath().area().abs();
-        if area > 1e-9 {
-            result.push((index, area));
-        }
-    }
-    result.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    Ok(result)
+struct PartitionHost<'a>(&'a mut Document);
+impl craft_nurbs::areas::AreaHost<vectorcraft_doc::ImageObject> for PartitionHost<'_> {
+    fn allocate_id(&mut self) -> std::result::Result<NodeId, String> { Ok(self.0.alloc_id()) }
+    fn is_shared(&self, reference: MaterialRef) -> bool { shared(self.0, reference) }
+    fn external_material(&self, reference: MaterialRef) -> Option<Material> { material(self.0, reference) }
 }
-
 fn partition(doc: &mut Document, owner: NodeId, spec: &mut Areas, shapes: &[Input]) -> Result<()> {
-    let (regions, _) = po::live_paint(shapes);
-    let regions: Vec<_> = regions.into_iter().filter(|r| r.sources.contains(&0)).collect();
-    if regions.len() > MAX_AREAS {
-        return Err(bad("nurbs.areas", "too many resulting areas"));
-    }
-    if regions.is_empty() {
-        return Err(bad("nurbs.areas", "boundaries are degenerate or too complex to partition"));
-    }
-    let old = spec.faces.clone();
-    let mut comparisons = 0usize;
-    let mut matched = vec![];
-    for region in regions {
-        let choices = candidates(&old, &region, &mut comparisons)?;
-        matched.push((region, choices));
-    }
-    // Resolve constrained matches first so a moving boundary does not steal a
-    // neighbour's identity. Within a merge prefer the largest unused overlap.
-    matched.sort_by(|a, b| {
-        let count = |n: usize| if n == 0 { usize::MAX } else { n };
-        count(a.1.len()).cmp(&count(b.1.len())).then_with(|| b.0.path.to_bezpath().area().abs().total_cmp(&a.0.path.to_bezpath().area().abs()))
-    });
-    let mut used = std::collections::BTreeSet::new();
-    let mut faces = vec![];
-    for (region, choices) in matched {
-        let center = region.path.bounds().map(|b| b.center()).filter(|p| region.contains(*p));
-        let seed = center.or_else(|| po::interior_point(&region.path)).ok_or_else(|| bad("nurbs.areas", "cannot locate an interior area point"))?;
-        let predecessor = choices
-            .iter()
-            .find(|(index, _)| old.get(*index).is_some_and(|f| !used.contains(&f.id)))
-            .or_else(|| choices.first())
-            .and_then(|(index, _)| old.get(*index));
-        let (id, material, seed) = if let Some(previous) = predecessor {
-            if used.insert(previous.id) {
-                (previous.id, previous.material, if region.contains(previous.seed) { previous.seed } else { seed })
-            } else {
-                let reference = if shared(doc, previous.material) {
-                    previous.material
-                } else {
-                    let value = local_material(doc, spec, owner, previous.material).ok_or_else(|| bad("nurbs.areas", "split material is missing"))?;
-                    MaterialRef { owner, key: spec.add_material(value).map_err(|e| bad("nurbs.areas", e))? }
-                };
-                (doc.alloc_id(), reference, seed)
-            }
-        } else {
-            let template = spec.materials.values().next().cloned().unwrap_or(Material::Paint { paint: Paint::solid(Color::WHITE) });
-            let key = spec.add_material(template).map_err(|e| bad("nurbs.areas", e))?;
-            (doc.alloc_id(), MaterialRef { owner, key }, seed)
-        };
-        faces.push(Area {
-            rasters: predecessor.map(|f| f.rasters.clone()).unwrap_or_default(),
-            fill_opacity: predecessor.map_or(1.0, |f| f.fill_opacity),
-            fill_blend: predecessor.map_or(Default::default(), |f| f.fill_blend),
-            id,
-            seed,
-            outline: region.path,
-            material,
-        });
-    }
-    let points = faces.iter().flat_map(|f| &f.outline.subpaths).fold(0usize, |n, s| n.saturating_add(s.anchors.len()));
-    if points > 65536 {
-        return Err(bad("nurbs.areas", "resulting area outlines exceed 65536 anchors"));
-    }
-    spec.faces = faces;
-    Ok(())
+    craft_nurbs::areas::partition(&mut PartitionHost(doc), owner, spec, shapes).map_err(|e| bad("nurbs.areas", e))
 }
 
 pub(super) fn clip_node(id: NodeId, path: PathData) -> Node {
@@ -226,16 +137,7 @@ pub(super) fn clip_node(id: NodeId, path: PathData) -> Node {
 
 /// Cover the area in object coordinates; the shared image transform is relative to this fit.
 pub(super) fn raster_cover(spec: &Areas, face: &Area, image: &vectorcraft_doc::ImageObject) -> Result<Affine> {
-    if let Some(assignment) = face.rasters.get(&image.key) {
-        return Ok(assignment.frame);
-    }
-    let bounds = face.outline.transformed(inverse(spec.frame)?).bounds().ok_or_else(|| bad("nurbs.areas", "empty raster area"))?;
-    let scale = (bounds.width() / f64::from(image.width)).max(bounds.height() / f64::from(image.height));
-    if !scale.is_finite() || scale <= 0.0 {
-        return Err(bad("nurbs.areas", "invalid raster area placement"));
-    }
-    Ok(Affine::translate((bounds.center().x - f64::from(image.width) * scale * 0.5, bounds.center().y - f64::from(image.height) * scale * 0.5))
-        * Affine::scale(scale))
+    craft_nurbs::areas::raster_cover(spec, face, image).map_err(|e| bad("nurbs.areas", e))
 }
 
 fn remember_rasters(doc: &Document, owner: NodeId, spec: &mut Areas) -> Result<()> {

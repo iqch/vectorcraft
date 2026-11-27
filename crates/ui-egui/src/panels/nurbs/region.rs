@@ -104,7 +104,7 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
             let text = slot
                 .map(|id| choices.iter().find(|c| c.0 == id).map(|c| c.1.clone()).unwrap_or_else(|| format!("Missing #{}", id.0)))
                 .unwrap_or_else(|| "Not assigned".into());
-            craft_ui::ComboBox::from_id_salt((STATE, title)).selected_text(text).width(175.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt((STATE, title)).selected_text(text).width(175.0).show_ui(ui, |ui| {
                 ui.selectable_value(slot, None, "Not assigned");
                 for (id, label) in &choices {
                     ui.selectable_value(slot, Some(*id), label);

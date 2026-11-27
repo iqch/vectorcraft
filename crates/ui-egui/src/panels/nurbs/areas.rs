@@ -80,12 +80,19 @@ pub(crate) fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<R
                 return Err("expected raster parameters".into());
             }
             if params.get("path").is_none() && params.get("dataBase64").is_none() {
-                let pick = crate::services::FilePick::filter("Raster images", &["png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp", "gif", "psd"]);
-                let pick = crate::services::FilePick { name: String::new(), folder: None, filters: vec![pick] };
-                let Some(path) = app.services.pick_open.as_mut().and_then(|f| f(&pick)) else {
-                    return Ok(json!({"cancelled":true}));
-                };
-                params["path"] = json!(path);
+                // Pin the target to the original document and object before the async pick.
+                let doc = app.session.active().ok_or("No document")?;
+                if params.get("id").is_none() {
+                    let id = doc.selection.objects.first().ok_or("Select NURBS areas")?;
+                    params["id"] = json!(id.0);
+                }
+                let request = craft::host::PickRequest::open("nurbsAreas")
+                    .filter("Raster images", &["png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp", "gif", "psd"]);
+                return Ok(crate::file_asks::ask(app, request, crate::file_asks::Owner::Document, move |app, picked| {
+                    let Some(input) = crate::file_asks::open_params(&picked) else { return Ok(Value::Null) };
+                    params.as_object_mut().ok_or("expected raster parameters")?.extend(input);
+                    app.run("nurbs.areas.fill", params)
+                }));
             }
             app.run("nurbs.areas.fill", params)
         })());
@@ -150,20 +157,20 @@ fn arm(app: &mut VectorcraftApp, ctx: &egui::Context, p: &Value) -> Result<Value
 }
 
 /// Claim a single press while the panel's pick mode is active. Navigation keeps priority.
-pub(crate) fn canvas(app: &mut VectorcraftApp, ui: &Ui, pressed: bool, point: Option<Point>, space: bool) -> bool {
-    let mut state: State = pstate(ui.ctx(), KEY);
+pub(crate) fn canvas(app: &mut VectorcraftApp, ctx: &egui::Context, pressed: bool, point: Option<Point>, space: bool) -> bool {
+    let mut state: State = pstate(ctx, KEY);
     if state.mode == 0 {
         return false;
     }
     if app.session.active().map(|d| d.uid) != Some(state.doc) {
         state = State::default();
-        set_pstate(ui.ctx(), KEY, state);
+        set_pstate(ctx, KEY, state);
         return false;
     }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         cancel(app, &mut state);
-        set_pstate(ui.ctx(), KEY, state);
-        ui.ctx().input_mut(|i| {
+        set_pstate(ctx, KEY, state);
+        ctx.input_mut(|i| {
             i.consume_key(i.modifiers, egui::Key::Escape);
         });
         return true;
@@ -171,7 +178,7 @@ pub(crate) fn canvas(app: &mut VectorcraftApp, ui: &Ui, pressed: bool, point: Op
     if !matches!(app.session.tool_id(), "selection" | "eyedropper") {
         state.mode = 0;
         state.previous_tool = None;
-        set_pstate(ui.ctx(), KEY, state);
+        set_pstate(ctx, KEY, state);
         return false;
     }
     if space || !pressed {
@@ -217,7 +224,7 @@ pub(crate) fn canvas(app: &mut VectorcraftApp, ui: &Ui, pressed: bool, point: Op
         }
         Err(error) => state.error = error,
     }
-    set_pstate(ui.ctx(), KEY, state);
+    set_pstate(ctx, KEY, state);
     true
 }
 
@@ -475,7 +482,7 @@ fn area_color_button(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, f
     egui::color_picker::show_color_at(ui.painter(), swatch, rect);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Area Color and Opacity"));
     let response = response.on_hover_text("Area Color and Opacity");
-    crate::widgets::popover(&response, response.clicked(), |ui| {
+    crate::extension_widgets::popover(&response, response.clicked(), |ui| {
         let mut picked = egui::Color32::from_rgb(r, g, b);
         let (color_changed, eyedropper) = color_picker::picker(ui, &mut picked);
         let mut opacity = f64::from(face.fill_opacity) * 100.0;
@@ -574,7 +581,7 @@ fn transparency(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, owner:
     ui.push_id(("area-transparency", area.unwrap_or(owner).0), |ui| {
         let changed = ui.add(egui::Slider::new(&mut opacity, 0.0..=100.0).text("Opacity %")).changed();
         if area.is_some() {
-            craft_ui::ComboBox::from_id_salt("blend").selected_text(blend.label()).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("blend").selected_text(blend.label()).show_ui(ui, |ui| {
                 for mode in vectorcraft_color::BlendMode::ALL {
                     ui.selectable_value(&mut blend, mode, mode.label());
                 }
@@ -754,7 +761,7 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
         if let Some(Material::Raster { enabled, .. }) = material {
             toggle = ui
                 .push_id("raster-visibility", |ui| {
-                    crate::widgets::icon_button(
+                    crate::extension_widgets::icon_button(
                         ui,
                         if *enabled { "eye" } else { "eye-off" },
                         if *enabled { "Temporarily Hide Image Fill" } else { "Show Image Fill" },
@@ -766,13 +773,13 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
                 .inner;
             restore = ui
                 .push_id("raster-restore", |ui| {
-                    crate::widgets::icon_button_enabled(ui, "scaling", "Apply Image / Restore Placement", false, state.image.is_some(), 26.0)
+                    crate::extension_widgets::icon_button_enabled(ui, "scaling", "Apply Image / Restore Placement", false, state.image.is_some(), 26.0)
                         .clicked()
                 })
                 .inner;
-            remove = ui.push_id("raster-remove", |ui| crate::widgets::icon_button(ui, "trash-2", "Remove Image Fill", false, 26.0).clicked()).inner;
+            remove = ui.push_id("raster-remove", |ui| crate::extension_widgets::icon_button(ui, "trash-2", "Remove Image Fill", false, 26.0).clicked()).inner;
         }
-        craft_ui::ComboBox::from_id_salt((KEY, "image"))
+        egui::ComboBox::from_id_salt((KEY, "image"))
             .selected_text(
                 state
                     .image
@@ -922,9 +929,11 @@ mod nurbs_areas_panel_tests {
         let (mut app, ctx, id, _, _) = fixture();
         app.session.execute("select.set", &json!({"ids":[id]})).unwrap();
         let before = vectorcraft_format::save_file(&app.session.active().unwrap().doc);
-        app.services.pick_open = Some(Box::new(|_| None));
+        let picker = crate::tests::picks::scripted(&mut app);
         let result = command(&mut app, "nurbs.areas.loadRaster", &json!({"id":id})).unwrap().unwrap();
-        assert_eq!(result["cancelled"], true);
+        assert_eq!(result["pending"], "fileDialog");
+        picker.cancel();
+        crate::file_asks::poll(&mut app);
         assert_eq!(vectorcraft_format::save_file(&app.session.active().unwrap().doc), before);
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             assert!(show(&mut app, ui));

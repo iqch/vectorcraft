@@ -9,7 +9,8 @@
 //! envelope around an instance of it). What the walk behind that key found is kept with the node
 //! and with the document's symbols and patterns as the walk read them ([`Walk`]). A later frame
 //! makes the key from what was kept while the node and the document's symbols and patterns stay
-//! the same. A walk that found a placed file is not kept.
+//! the same. A walk that found a placed file, or an image whose own fills or strokes follow its
+//! pixels, is not kept.
 //! Gradient meshes are tessellated into many small solid-colour quads (vello
 //! has no mesh shading), with the density chosen from the on-screen patch size; each quad is
 //! grown by half a device pixel along its edges so neighbours overlap and no antialiasing seams
@@ -20,8 +21,10 @@ use std::sync::{Arc, Weak};
 
 use vectorcraft_doc::live::{GradientMesh, MeshQuad};
 use vectorcraft_doc::placed_document::ReadDocument;
-use vectorcraft_doc::{Document, Node, NodeKind};
-use vectorcraft_geom::{Affine, BezPath, Point, Shape, Vec2};
+use vectorcraft_doc::{Document, Node, NodeKind, SymbolBoxes};
+use vectorcraft_geom::{Affine, BezPath, Vec2};
+#[cfg(test)]
+use vectorcraft_geom::Point;
 use vello_cpu::RenderContext;
 use vello_cpu::peniko;
 
@@ -44,11 +47,14 @@ type Walk = (Weak<Node>, Walked, Arc<DocInputs>);
 
 /// Per-renderer cache of evaluated live objects: (live node, its evaluation, [`Found`]), a
 /// [`MeshEntry`] per mesh node and subdivision level, and a [`Walk`] per node whose key
-/// [`Renderer::live_found`] found without finding a placed file.
+/// [`Renderer::live_found`] found without finding a placed file or an image whose own fills or
+/// strokes follow its pixels.
 pub(crate) struct LiveCache {
     expanded: FrameCache<usize, (Arc<Node>, Expanded, Found)>,
     meshes: FrameCache<(usize, usize), MeshEntry>,
     walks: FrameCache<usize, Walk>,
+    /// A distorted image's art by node and scale step ([`Renderer::distorted_art`]).
+    distorted: FrameCache<(usize, usize), (Arc<Node>, Arc<Node>)>,
     /// How many live objects [`Renderer::live_expanded`] evaluated and how many meshes
     /// [`Renderer::mesh_quads`] tessellated.
     #[cfg(test)]
@@ -64,6 +70,7 @@ impl Default for LiveCache {
             expanded: FrameCache::new(lru::LIVE_BUDGET, 256),
             meshes: FrameCache::new(lru::MESH_BUDGET, 256),
             walks: FrameCache::new(lru::WALK_BUDGET, 256),
+            distorted: FrameCache::new(lru::LIVE_BUDGET, 256),
             #[cfg(test)]
             evaluated: 0,
             #[cfg(test)]
@@ -78,6 +85,7 @@ impl LiveCache {
         self.expanded.sweep(stamp);
         self.meshes.sweep(stamp);
         self.walks.sweep(stamp);
+        self.distorted.sweep(stamp);
     }
 
     /// A cache whose evaluations take at most `budget` bytes.
@@ -97,19 +105,23 @@ pub fn expand_live(n: &Node) -> Vec<Node> {
 /// What the evaluation of `n` (a live node, or an object whose effect art the renderer keeps with
 /// its inputs, see [`Renderer::live_found`]) reads from the document, placed files,
 /// the fonts, the plug-ins and the color settings, hashed: the art of the symbols, the tilings of
-/// the patterns and the reads of the placed files it shows ([`hash_resources`]), the font
+/// the patterns, the reads of the placed files it shows and the document's pixels for the images
+/// whose own fills or strokes follow them ([`hash_resources`]), the font
 /// generation ([`vectorcraft_text::FontDb::generation`]) when it shows type or a placed file, the
-/// plug-in revision ([`crate::effects::plugin_revision`]) when it shows an object with a plug-in
-/// effect, and the color settings (`cms`, their address). Art is hashed by the addresses of its
-/// `Arc`s, which copies of the document share: a copy of the document has the same key. It also
-/// returns weak references to the reads found, and what the walk found ([`Walked`]) when it found
-/// no placed file.
-fn resources_key(doc: &Document, cms: usize, n: &Node) -> (u64, Vec<Weak<ReadDocument>>, Option<Walked>) {
+/// plug-in revision ([`crate::effects::plugin_revision`]) and `names` (the hash of the document's
+/// swatch and pattern names, [`DocInputs`]) when it shows an object with a plug-in effect, since a
+/// plug-in that paints its pieces ([`crate::effects::has_painted_plugin_effect`]) draws them only
+/// while the swatches and patterns they name are in the document, and the color settings (`cms`,
+/// their address). Art is hashed by the addresses of its `Arc`s, which copies of the document
+/// share: a copy of the document has the same key. It also returns weak references to the reads
+/// found, and what the walk found ([`Walked`]) when it found no placed file and no such image.
+/// Symbols are found by name in `symbols`.
+fn resources_key(symbols: &SymbolBoxes, cms: usize, names: u64, n: &Node) -> (u64, Vec<Weak<ReadDocument>>, Option<Walked>) {
     let mut h = DefaultHasher::new();
     let mut shown = Shown::default();
-    hash_resources(doc, n, &mut shown, &mut h);
+    hash_resources(symbols, n, &mut shown, &mut h);
     let walked = Walked { hash: h.finish(), text: shown.text, plugins: shown.plugins };
-    (walked.key(cms), shown.reads, (!shown.placed).then_some(walked))
+    (walked.key(cms, names), shown.reads, (!shown.placed && !shown.pixels).then_some(walked))
 }
 
 /// What [`hash_resources`] found in a node: the hash of what it walked, whether it found type or
@@ -122,17 +134,21 @@ struct Walked {
 }
 
 impl Walked {
-    /// The [`resources_key`] of the node walked: the walk's hash, the font generation when it found
-    /// type or a placed file, the plug-in revision when it found a plug-in effect, and the color
-    /// settings `cms`.
-    fn key(self, cms: usize) -> u64 {
+    /// The [`resources_key`] of the node walked: the walk's hash, the layout inputs (fonts and
+    /// hyphenation exceptions, [`vectorcraft_text::layout_inputs`]) when it found type or a placed
+    /// file, the plug-in revision and the hash of the document's swatch and pattern
+    /// names (`names`) when it found a plug-in effect, and the color settings `cms`. Whether a
+    /// plug-in paints its pieces depends on the plug-ins installed, so the names count for every
+    /// plug-in effect.
+    fn key(self, cms: usize, names: u64) -> u64 {
         let mut h = DefaultHasher::new();
         self.hash.hash(&mut h);
         if self.text {
-            vectorcraft_text::FontDb::global().generation().hash(&mut h);
+            vectorcraft_text::layout_inputs().hash(&mut h);
         }
         if self.plugins {
             crate::effects::plugin_revision().hash(&mut h);
+            names.hash(&mut h);
         }
         cms.hash(&mut h);
         h.finish()
@@ -148,6 +164,10 @@ struct Shown {
     text: bool,
     /// Whether a placed file was found.
     placed: bool,
+    /// Whether an image whose own fills or strokes follow its pixels was found
+    /// ([`crate::effects::follows_image_pixels`]): the document's pixels for it can change while
+    /// the walk's symbols and patterns stay the same.
+    pixels: bool,
     /// Whether an object with a visible plug-in effect was found.
     plugins: bool,
     /// Weak references to the reads of the placed files found.
@@ -158,10 +178,13 @@ struct Shown {
 /// tilings ([`crate::pattern::hash_tiling`]) of the patterns in the fills and strokes of its
 /// objects and of type's characters, the address of each symbol instance's art, and the address of
 /// the read of each placed file that [`vectorcraft_doc::PlacedDocument::art`] shows (none before
-/// the file is read). It walks `n` and then, one at a time from a list, the opacity-mask, pattern
-/// and symbol art it finds, each pattern and each symbol's art once ([`first_seen`]). `shown`
-/// records the type, placed files, reads and plug-in effects found.
-fn hash_resources<'a>(doc: &'a Document, n: &'a Node, shown: &mut Shown, h: &mut DefaultHasher) {
+/// the file is read), and the address of the document's pixels for each image whose
+/// own fills or strokes follow them ([`crate::effects::follows_image_pixels`]). It walks `n` and
+/// then, one at a time from a list, the opacity-mask, pattern and symbol art it finds, each pattern
+/// and each symbol's art once ([`first_seen`]). `shown` records the type, placed files, reads,
+/// such images and plug-in effects found. Symbols are found by name in `symbols`.
+fn hash_resources<'a>(symbols: &SymbolBoxes<'a>, n: &'a Node, shown: &mut Shown, h: &mut DefaultHasher) {
+    let doc = symbols.document();
     let mut todo = vec![];
     let mut next = Some(n);
     while let Some(art) = next {
@@ -183,7 +206,7 @@ fn hash_resources<'a>(doc: &'a Document, n: &'a Node, shown: &mut Shown, h: &mut
             }
             match &c.kind {
                 NodeKind::SymbolInstance { symbol, .. } => {
-                    if let Some(s) = doc.symbols.iter().find(|s| s.name == *symbol) {
+                    if let Some(s) = symbols.symbol(symbol) {
                         (Arc::as_ptr(&s.art) as usize).hash(h);
                         if first_seen(&mut shown.seen, Arc::as_ptr(&s.art) as usize) {
                             todo.push(&s.art);
@@ -198,9 +221,11 @@ fn hash_resources<'a>(doc: &'a Document, n: &'a Node, shown: &mut Shown, h: &mut
                     shown.placed = true;
                 }
                 NodeKind::Image(im) => {
-                    if let Some(blob) = doc.image_blob(im) {
-                        Arc::as_ptr(&blob.bytes).hash(h);
-                    }
+                    // Hash the effective pixels, including images carrying their own blob.
+                    // Update Link can replace document pixels without changing the node.
+                    doc.image_blob(im).map(|b| Arc::as_ptr(&b.bytes) as usize).hash(h);
+                    // A walk that follows the opaque outline must not be cached.
+                    shown.pixels |= crate::effects::follows_image_pixels(c);
                 }
                 NodeKind::Text(_) => shown.text = true,
                 _ => {}
@@ -228,11 +253,6 @@ fn mesh_level(m: &GradientMesh, bounds_px: f64) -> usize {
     ((per / 5.0).ceil() as usize).clamp(2, 32)
 }
 
-/// The most pixels a gradient mesh is rasterized into at once ([`draw_mesh_raster`]); a larger
-/// one is drawn quad by quad. The buffer is clipped to the frame; at 4 MP it holds at most 16 MB
-/// of pixels per mesh and frame.
-const MESH_RASTER_MAX_PIXELS: usize = 4 << 20;
-
 /// Draw a tessellated gradient mesh as one image: its quads are filled into a pixel buffer of the
 /// mesh's on-screen box by scanline (each pixel takes the quad its centre is in, so neighbouring
 /// quads meet without seams or overlap, and is shaded between the quad's corner colours, so the
@@ -247,199 +267,12 @@ fn draw_mesh_raster(ctx: &mut RenderContext, f: &Frame, m: &GradientMesh, quads:
     let outline = m.outline().to_bezpath();
     draw_colored_quads(ctx, f, &outline, quads, QuadOptions { alpha, grow: 0.5, strip_pixels: false, threads })
 }
-#[derive(Clone, Copy)]
-pub(crate) struct QuadOptions {
-    pub alpha: f32,
-    pub grow: f64,
-    pub strip_pixels: bool,
-    pub threads: u16,
-}
-struct ShadedQuad {
-    points: [Point; 4],
-    colors: [[f32; 4]; 4],
-}
+pub(crate) use craft_nurbs::raster::QuadOptions;
 pub(crate) fn draw_colored_quads(ctx: &mut RenderContext, f: &Frame, outline: &BezPath, quads: &[MeshQuad], options: QuadOptions) -> bool {
-    let strip_pixels = options.strip_pixels;
-    let dev = f.view.transform_rect_bbox(vectorcraft_geom::Shape::bounding_box(outline));
-    if ![dev.x0, dev.y0, dev.x1, dev.y1].iter().all(|v| v.is_finite()) {
-        return false;
-    }
-    let (cw, ch) = (f64::from(ctx.width()), f64::from(ctx.height()));
-    let (x0, y0) = ((dev.x0.floor() - 2.0).max(0.0), (dev.y0.floor() - 2.0).max(0.0));
-    let (x1, y1) = ((dev.x1.ceil() + 2.0).min(cw), (dev.y1.ceil() + 2.0).min(ch));
-    if x1 <= x0 || y1 <= y0 {
-        // Off the context: nothing to draw.
-        return true;
-    }
-    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
-    if strip_pixels && w * h > (1 << 20) {
-        // Bounded strip raster tiles, with a two-pixel halo for edge sampling at seams.
-        for y in (y0 as usize..y1 as usize).step_by(512) {
-            for x in (x0 as usize..x1 as usize).step_by(512) {
-                let right = (x as f64 + 512.0).min(x1);
-                let bottom = (y as f64 + 512.0).min(y1);
-                ctx.set_transform(Affine::IDENTITY);
-                ctx.push_clip_layer(&vectorcraft_geom::Rect::new(x as f64, y as f64, right, bottom).to_path(0.1));
-                quad_region(
-                    ctx,
-                    f,
-                    outline,
-                    quads,
-                    options,
-                    [(x as f64 - 2.0).max(0.0), (y as f64 - 2.0).max(0.0), (right + 2.0).min(cw), (bottom + 2.0).min(ch)],
-                );
-                ctx.pop_layer();
-            }
-        }
-        return true;
-    }
-    if w * h > MESH_RASTER_MAX_PIXELS || w > usize::from(u16::MAX) || h > usize::from(u16::MAX) {
-        return false;
-    }
-    quad_region(ctx, f, outline, quads, options, [x0, y0, x1, y1]);
-    true
+    craft_nurbs::raster::draw_colored_quads(ctx, f.view, outline, quads, options, &|color, opacity| f.ink.color(color, opacity))
 }
-fn quad_region(ctx: &mut RenderContext, f: &Frame, outline: &BezPath, quads: &[MeshQuad], options: QuadOptions, bounds: [f64; 4]) {
-    let [x0, y0, x1, y1] = bounds;
-    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
-    let clear = vello_cpu::color::PremulRgba8 { r: 0, g: 0, b: 0, a: 0 };
-    let mut px = vec![clear; w * h];
-    let mut filled = vec![false; w * h];
-    let to_buffer = Affine::translate((-x0, -y0)) * f.view;
-    let QuadOptions { alpha, grow, strip_pixels, threads } = options;
-    // Convert paints on the calling thread; workers see only immutable numeric samples.
-    let prepared: Vec<_> = quads
-        .iter()
-        .map(|q| {
-            let colors = q.corners.map(|(color, opacity)| {
-                let c = if opacity > 0.0 {
-                    f.ink.color(&color, opacity * if strip_pixels { 1.0 } else { alpha }).premultiply().to_rgba8()
-                } else {
-                    clear
-                };
-                [c.r, c.g, c.b, c.a].map(f32::from)
-            });
-            ShadedQuad { points: q.pts.map(|p| to_buffer * p), colors }
-        })
-        .collect();
-    let work = prepared
-        .iter()
-        .map(|q| {
-            let [a, b, c, d] = q.points;
-            let area = ((b - a).cross(c - a).abs() + (c - a).cross(d - a).abs()) * 0.5;
-            let minx = a.x.min(b.x).min(c.x).min(d.x).clamp(0.0, w as f64);
-            let maxx = a.x.max(b.x).max(c.x).max(d.x).clamp(0.0, w as f64);
-            let miny = a.y.min(b.y).min(c.y).min(d.y).clamp(0.0, h as f64);
-            let maxy = a.y.max(b.y).max(c.y).max(d.y).clamp(0.0, h as f64);
-            area.min((maxx - minx) * (maxy - miny))
-        })
-        .sum::<f64>()
-        .ceil() as usize;
-    let rasterize = |row: usize, px: &mut [vello_cpu::color::PremulRgba8], filled: &mut [bool]| {
-        let offset = row * w;
-        let rows = row..row + px.len() / w;
-        // Every band retains curve order, including overlapping translucent sections.
-        for q in &prepared {
-            let mut draw = |i: usize, c| {
-                let i = i - offset;
-                if strip_pixels {
-                    px[i] = source_over(c, px[i]);
-                } else {
-                    px[i] = c;
-                }
-                filled[i] = true;
-            };
-            if strip_pixels {
-                for idx in [[0, 1, 2, 0], [0, 2, 3, 0]] {
-                    visit_quad_rows(w, h, idx.map(|i| q.points[i]), idx.map(|i| q.colors[i]), rows.clone(), &mut draw);
-                }
-            } else {
-                visit_quad_rows(w, h, q.points, q.colors, rows.clone(), &mut draw);
-            }
-        }
-        if strip_pixels && alpha < 1.0 {
-            for c in px {
-                let scale = |v: u8| (f32::from(v) * alpha.clamp(0.0, 1.0)).round() as u8;
-                *c = vello_cpu::color::PremulRgba8 { r: scale(c.r), g: scale(c.g), b: scale(c.b), a: scale(c.a) };
-            }
-        }
-    };
-    let workers = vectorcraft_doc::raster_parallel::workers(work, threads).min(h).max(1);
-    vectorcraft_doc::raster_parallel::for_each_band_pair(&mut px, &mut filled, w, workers, rasterize);
-    // Twice: the grown edge samples pixels up to about a pixel and a half out from the quads.
-    let filled = spread_to_edges(&mut px, filled, w, h);
-    spread_to_edges(&mut px, filled, w, h);
-    let pm = Arc::new(vello_cpu::Pixmap::from_parts(px, w as u16, h as u16));
-    ctx.set_transform(Affine::translate((x0, y0)));
-    ctx.set_paint(vello_cpu::Image { image: vello_cpu::ImageSource::Pixmap(pm), sampler: peniko::ImageSampler::default() });
-    ctx.fill_path(&grown_outline(&(Affine::translate((-x0, -y0)) * f.view * outline.clone()), grow));
-    ctx.set_transform(Affine::IDENTITY);
-}
-
-/// `path` (device pixels) flattened and each closed subpath moved out by `grow` along its edges'
-/// normals (mitred, the mitre capped at twice `grow`), so one fill covers the outline and a band
-/// around it once: filling the outline and stroking it as well would paint a translucent mesh's
-/// edge twice, a darker line.
-fn grown_outline(path: &BezPath, grow: f64) -> BezPath {
-    if grow == 0.0 {
-        return path.clone();
-    }
-    let mut rings: Vec<Vec<Point>> = Vec::new();
-    vectorcraft_geom::kurbo::flatten(path, 0.1, |el| match el {
-        vectorcraft_geom::PathEl::MoveTo(p) => rings.push(vec![p]),
-        vectorcraft_geom::PathEl::LineTo(p) => {
-            if let Some(r) = rings.last_mut()
-                && r.last().is_none_or(|q| (*q - p).hypot() > 1e-9)
-            {
-                r.push(p);
-            }
-        }
-        _ => {}
-    });
-    let mut out = BezPath::new();
-    for mut r in rings {
-        if r.len() > 1 && r.first().zip(r.last()).is_some_and(|(a, b)| (*a - *b).hypot() <= 1e-9) {
-            r.pop();
-        }
-        let n = r.len();
-        if n < 3 {
-            continue;
-        }
-        // (d.y, -d.x) points out of a ring with a positive shoelace sum (clockwise on a y-down screen).
-        let area: f64 = (0..n).map(|i| r[i].to_vec2().cross(r[(i + 1) % n].to_vec2())).sum();
-        let side = if area > 0.0 { 1.0 } else { -1.0 };
-        let normal = |a: Point, b: Point| {
-            let d = b - a;
-            let l = d.hypot();
-            if l > 1e-12 { Vec2::new(d.y, -d.x) * (side / l) } else { Vec2::ZERO }
-        };
-        for i in 0..n {
-            let (prev, p, next) = (r[(i + n - 1) % n], r[i], r[(i + 1) % n]);
-            let (a, b) = (normal(prev, p), normal(p, next));
-            let sum = a + b;
-            let k = 1.0 + a.dot(b);
-            let mut d = if k > 1e-6 { sum * (grow / k) } else { a * grow };
-            if d.hypot() > 2.0 * grow {
-                d = d * (2.0 * grow / d.hypot());
-            }
-            let q = p + d;
-            if i == 0 {
-                out.move_to(q);
-            } else {
-                out.line_to(q);
-            }
-        }
-        out.close_path();
-    }
-    out
-}
-
-/// Porter-Duff source-over on premultiplied RGBA. Later quads (larger u) are on top.
-fn source_over(src: vello_cpu::color::PremulRgba8, dst: vello_cpu::color::PremulRgba8) -> vello_cpu::color::PremulRgba8 {
-    let inverse = 255 - u32::from(src.a);
-    let channel = |s: u8, d: u8| (u32::from(s) + (u32::from(d) * inverse + 127) / 255).min(255) as u8;
-    vello_cpu::color::PremulRgba8 { r: channel(src.r, dst.r), g: channel(src.g, dst.g), b: channel(src.b, dst.b), a: channel(src.a, dst.a) }
-}
+#[cfg(test)]
+use craft_nurbs::raster::{grown_outline, spread_to_edges, visit_quad_rows};
 /// Fill the pixels of the `w`×`h` buffer whose centres are inside quad `p` (buffer pixels, even-odd
 /// so a twisted quad is filled as drawn) with `c`, and mark them `filled`.
 #[cfg(test)]
@@ -457,126 +290,28 @@ fn fill_quad(px: &mut [vello_cpu::color::PremulRgba8], filled: &mut [bool], w: u
 fn visit_quad(w: usize, h: usize, p: [Point; 4], c: [[f32; 4]; 4], visit: impl FnMut(usize, vello_cpu::color::PremulRgba8)) {
     visit_quad_rows(w, h, p, c, 0..h, visit);
 }
-fn visit_quad_rows(
-    w: usize,
-    h: usize,
-    p: [Point; 4],
-    c: [[f32; 4]; 4],
-    rows: std::ops::Range<usize>,
-    mut visit: impl FnMut(usize, vello_cpu::color::PremulRgba8),
-) {
-    if !p.iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
-        return;
-    }
-    let (min_y, max_y) = p.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q.y), b.max(q.y)));
-    let first = ((min_y - 0.5).ceil().max(0.0) as usize).max(rows.start);
-    let last = ((max_y - 0.5).ceil().max(0.0) as usize).min(h).min(rows.end);
-    for y in first..last {
-        let yc = y as f64 + 0.5;
-        let mut xs = [0.0f64; 4];
-        let mut n = 0;
-        for i in 0..4 {
-            let (a, b) = (p[i], p[(i + 1) % 4]);
-            if (a.y <= yc) != (b.y <= yc) {
-                xs[n] = a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y);
-                n += 1;
-            }
-        }
-        let xs = &mut xs[..n];
-        xs.sort_by(f64::total_cmp);
-        for [a, b] in xs.as_chunks::<2>().0 {
-            let from = (a - 0.5).ceil().clamp(0.0, w as f64) as usize;
-            let to = (b - 0.5).ceil().clamp(0.0, w as f64) as usize;
-            let row = y * w;
-            for x in from..to {
-                visit(row + x, shade(p, &c, Point::new(x as f64 + 0.5, yc)));
-            }
-        }
-    }
-}
-
-/// The colour at `q` in quad `p` with corner colours `c` (premultiplied, 0–255): the corners'
-/// colours mixed by `q`'s barycentric weights in the quad's triangle 0-1-2 or 0-2-3, whichever
-/// holds it. A tessellated quad is a few pixels across, so the split along its diagonal doesn't show.
-fn shade(p: [Point; 4], c: &[[f32; 4]; 4], q: Point) -> vello_cpu::color::PremulRgba8 {
-    let weights = |a: Point, b: Point, d: Point| -> Option<[f64; 3]> {
-        let det = (b.x - a.x) * (d.y - a.y) - (d.x - a.x) * (b.y - a.y);
-        if det.abs() < 1e-12 {
-            return None;
-        }
-        let wb = ((q.x - a.x) * (d.y - a.y) - (d.x - a.x) * (q.y - a.y)) / det;
-        let wd = ((b.x - a.x) * (q.y - a.y) - (q.x - a.x) * (b.y - a.y)) / det;
-        Some([1.0 - wb - wd, wb, wd])
-    };
-    let inside = |w: &[f64; 3]| w.iter().all(|w| *w >= -1e-6);
-    let first = weights(p[0], p[1], p[2]).map(|w| (w, [0, 1, 2]));
-    let second = weights(p[0], p[2], p[3]).map(|w| (w, [0, 2, 3]));
-    // The triangle holding `q`, else (at the quad's edge, or a folded quad) the nearer one.
-    let pick = match (first, second) {
-        (Some(a), _) if inside(&a.0) => Some(a),
-        (_, Some(b)) if inside(&b.0) => Some(b),
-        (Some(a), Some(b)) => Some(if a.0.iter().fold(0.0f64, |m, w| m.min(*w)) >= b.0.iter().fold(0.0f64, |m, w| m.min(*w)) { a } else { b }),
-        (a, b) => a.or(b),
-    };
-    let mix = match pick {
-        Some((w, idx)) => {
-            let w = w.map(|w| w.clamp(0.0, 1.0));
-            let sum = w.iter().sum::<f64>().max(1e-12);
-            std::array::from_fn(|ch| (0..3).map(|k| c[idx[k]][ch] * (w[k] / sum) as f32).sum::<f32>())
-        }
-        None => std::array::from_fn(|ch| c.iter().map(|corner| corner[ch]).sum::<f32>() / 4.0),
-    };
-    let [r, g, b, a] = mix.map(|v| v.round().clamp(0.0, 255.0) as u8);
-    vello_cpu::color::PremulRgba8 { r: r.min(a), g: g.min(a), b: b.min(a), a }
-}
-
-/// Give each pixel no quad covered the colour of a covered neighbour: the outline's antialiased
-/// edge samples pixels whose centres fall just outside the quads, which would otherwise fade it.
-/// → the pixels covered now (the given ones and those just given a colour).
-fn spread_to_edges(px: &mut [vello_cpu::color::PremulRgba8], filled: Vec<bool>, w: usize, h: usize) -> Vec<bool> {
-    let mut now = filled.clone();
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            if filled.get(i).copied().unwrap_or(true) {
-                continue;
-            }
-            let near = [(x > 0).then(|| i - 1), (x + 1 < w).then(|| i + 1), (y > 0).then(|| i - w), (y + 1 < h).then(|| i + w)];
-            if let Some(j) = near.into_iter().flatten().find(|j| filled.get(*j).copied().unwrap_or(false))
-                && let Some(c) = px.get(j).copied()
-                && let Some(d) = px.get_mut(i)
-            {
-                *d = c;
-                if let Some(k) = now.get_mut(i) {
-                    *k = true;
-                }
-            }
-        }
-    }
-    now
-}
 
 impl Renderer {
-    /// The [`resources_key`] of `n` in `doc`, with the frame's [`DocInputs`] ([`Found`]): `n` is a
-    /// live node, or an object with effects whose art ([`Renderer::fx_art`]) can be made from
-    /// evaluated live objects, type, symbol art or colors shaded through the color settings. The
-    /// key is made from the [`Walk`] kept for `n` while `doc`'s symbols and patterns are those it
-    /// read; `n` is walked again when they changed, and in every frame when the walk found a
-    /// placed file.
-    pub(crate) fn live_found(&mut self, doc: &Document, n: &Arc<Node>) -> Found {
-        let inputs = self.doc_inputs(doc);
+    /// The [`resources_key`] of `n` in the document of `symbols`, with the frame's [`DocInputs`]
+    /// ([`Found`]): `n` is a live node, or an object with effects whose art ([`Renderer::fx_art`])
+    /// can be made from evaluated live objects, type, symbol art or colors shaded through the color
+    /// settings. The key is made from the [`Walk`] kept for `n` while the document's symbols and
+    /// patterns are those it read; `n` is walked again when they changed, and in every frame when
+    /// the walk found a placed file or an image whose own fills or strokes follow its pixels.
+    pub(crate) fn live_found(&mut self, symbols: &SymbolBoxes, n: &Arc<Node>) -> Found {
+        let inputs = self.doc_inputs(symbols.document());
         let at = Arc::as_ptr(n) as usize;
         if let Some((node, walked, read)) = self.live.walks.get(&at, self.stamp)
             && std::ptr::eq(node.as_ptr(), Arc::as_ptr(n))
             && read.same_live_art(&inputs)
         {
-            return (walked.key(inputs.cms), inputs, vec![]);
+            return (walked.key(inputs.cms, inputs.names), inputs, vec![]);
         }
         #[cfg(test)]
         {
             self.live.walked += 1;
         }
-        let (key, reads, walked) = resources_key(doc, inputs.cms, n);
+        let (key, reads, walked) = resources_key(symbols, inputs.cms, inputs.names, n);
         if let Some(walked) = walked {
             // The bytes count the key and the entry, and the node's allocation that the weak
             // reference keeps.
@@ -586,11 +321,12 @@ impl Renderer {
         (key, inputs, reads)
     }
 
-    fn live_expanded(&mut self, doc: &Document, a: &Arc<Node>, cache: bool) -> Expanded {
+    fn live_expanded(&mut self, symbols: &SymbolBoxes, a: &Arc<Node>, cache: bool) -> Expanded {
+        let doc = symbols.document();
         let key = Arc::as_ptr(a) as usize;
         // An evaluation the cache does not keep is made without the key, so the copy that
         // `draw_live_node` makes is not walked.
-        let resources = cache.then(|| self.live_found(doc, a));
+        let resources = cache.then(|| self.live_found(symbols, a));
         if let Some(resources) = &resources
             && let Some(e) = self.live.expanded.get(&key, self.stamp)
             && Arc::ptr_eq(&e.0, a)
@@ -603,7 +339,7 @@ impl Renderer {
             self.live.evaluated += 1;
         }
         let hook = |c: &Node| crate::effects::outline_object(Some(doc), c);
-        let v: Expanded = match crate::effects::pathfinder_children(a, Some(&hook)) {
+        let v: Expanded = match crate::effects::pathfinder_children(Some(doc), a, Some(&hook)) {
             Some(children) => Arc::new(children),
             None => Arc::new(crate::effects::expand_live(Some(doc), a).into_iter().map(Arc::new).collect()),
         };
@@ -612,6 +348,28 @@ impl Renderer {
             self.live.expanded.insert(key, (a.clone(), v.clone(), resources), bytes, self.stamp);
         }
         v
+    }
+
+    /// Distorted image `a`'s art for drawing through `view`
+    /// ([`vectorcraft_doc::image_quad::distorted_art_at`] at the view's largest stretch, rounded to
+    /// a quarter of an octave), kept with `cache` while the node stays the same. `None` when `a` is
+    /// not a distorted image.
+    pub(crate) fn distorted_art(&mut self, a: &Arc<Node>, view: Affine, cache: bool) -> Option<Arc<Node>> {
+        let scale = vectorcraft_doc::image_quad::max_stretch(view);
+        let step = if scale.is_finite() && scale > 0.0 { (scale.log2() * 4.0).round().clamp(-256.0, 256.0) } else { 0.0 };
+        let key = (Arc::as_ptr(a) as usize, (step + 256.0) as usize);
+        if cache
+            && let Some(e) = self.live.distorted.get(&key, self.stamp)
+            && Arc::ptr_eq(&e.0, a)
+        {
+            return Some(e.1.clone());
+        }
+        let density = vectorcraft_doc::image_quad::Density::at_scale((step / 4.0).exp2());
+        let art = Arc::new(vectorcraft_doc::image_quad::distorted_art_at(a, density)?);
+        if cache {
+            self.live.distorted.insert(key, (a.clone(), art.clone()), lru::node_bytes(&art), self.stamp);
+        }
+        Some(art)
     }
 
     /// The quads of mesh `a` (`m`) at subdivision `level`, kept while the node and the color
@@ -645,7 +403,7 @@ impl Renderer {
         let knockout = !f.opts.outline
             && matches!(a.kind, NodeKind::Blend { .. })
             && a.knockout.resolve(self.knockout)
-            && vectorcraft_doc::live::steps_knockout_shows(&self.live_expanded(f.doc, a, true));
+            && vectorcraft_doc::live::steps_knockout_shows(&self.live_expanded(f.symbols, a, true));
         let enclosing = std::mem::replace(&mut self.knockout, knockout);
         if !f.opts.outline && (opacity < 1.0 || a.blend != vectorcraft_color::BlendMode::Normal || a.isolate || knockout) {
             let blends = self.blends_through(a);
@@ -664,13 +422,22 @@ impl Renderer {
         match &a.kind {
             NodeKind::PlacedDocument(p) => self.draw_placed(ctx, f, p),
             NodeKind::Mesh(m) => self.draw_mesh(ctx, f, a, m, cache),
+            // Outline mode draws a distorted image's frame through its corners, not the pieces it
+            // is drawn with.
+            NodeKind::Image(_) if f.opts.outline => self.draw_distorted_frame(ctx, f, a, cache),
+            // A distorted image's mesh is cut for the view's scale.
+            NodeKind::Image(_) => {
+                if let Some(art) = self.distorted_art(a, f.view, cache) {
+                    self.draw_arc(ctx, f, &art);
+                }
+            }
             NodeKind::Blend { .. }
             | NodeKind::Envelope { .. }
             | NodeKind::Repeat(_)
             | NodeKind::Intertwine { .. }
             | NodeKind::Group { .. }
             | NodeKind::Layer { .. } => {
-                let items = self.live_expanded(f.doc, a, cache);
+                let items = self.live_expanded(f.symbols, a, cache);
                 // An evaluation the cache did not keep is made again in the next frame.
                 let kept = cache && self.live.expanded.get(&(Arc::as_ptr(a) as usize), self.stamp).is_some_and(|e| Arc::ptr_eq(&e.1, &items));
                 let outer = self.made_again;
@@ -707,6 +474,7 @@ impl Renderer {
             ctx.set_transform(f.view);
             return;
         }
+        self.stats.view_sized += 1;
         ctx.set_transform(f.view);
         // Where a patch narrows to slivers, many quads share each pixel, each covering a little of it: their edges
         // composite to part coverage, and hard edges drop each one. An opaque patch is backed by its own outline in
@@ -900,7 +668,7 @@ mod tests {
             d.symbols.push(Symbol { dynamic: false, name: format!("S{k}"), art: Arc::new(art) });
         }
         let first = Node::new(d.alloc_id(), NodeKind::SymbolInstance { symbol: "S0".into(), xf: Affine::IDENTITY });
-        let kind = EnvelopeKind::Warp { style: "arc".into(), bend: 30.0, h: 0.0, v: 0.0, horizontal: true };
+        let kind = EnvelopeKind::Warp { style: "arc".into(), bend: 30.0, h: 0.0, v: 0.0, horizontal: true, version: 0 };
         let envelope = NodeKind::Envelope {
             content: vec![Arc::new(first)],
             kind: Box::new(kind),
@@ -912,7 +680,12 @@ mod tests {
         let envelope = Node::new(d.alloc_id(), envelope);
         let key = |d: &Document| {
             std::thread::scope(|s| {
-                std::thread::Builder::new().stack_size(256 << 10).spawn_scoped(s, || resources_key(d, 0, &envelope).0).unwrap().join().unwrap()
+                std::thread::Builder::new()
+                    .stack_size(256 << 10)
+                    .spawn_scoped(s, || resources_key(&d.symbol_boxes(), 0, 0, &envelope).0)
+                    .unwrap()
+                    .join()
+                    .unwrap()
             })
         };
         let before = key(&d);
@@ -934,7 +707,7 @@ mod tests {
             d.symbols.push(Symbol { dynamic: false, name: name.into(), art: art.clone() });
         }
         let content = ["A", "B", "C"].map(|s| Arc::new(Node::new(d.alloc_id(), NodeKind::SymbolInstance { symbol: s.into(), xf: Affine::IDENTITY })));
-        let kind = EnvelopeKind::Warp { style: "arc".into(), bend: 30.0, h: 0.0, v: 0.0, horizontal: true };
+        let kind = EnvelopeKind::Warp { style: "arc".into(), bend: 30.0, h: 0.0, v: 0.0, horizontal: true, version: 0 };
         let envelope = NodeKind::Envelope {
             content: content.to_vec(),
             kind: Box::new(kind),
@@ -944,9 +717,9 @@ mod tests {
             frame: Box::new(Affine::IDENTITY),
         };
         let envelope = Node::new(d.alloc_id(), envelope);
-        let before = resources_key(&d, 0, &envelope).0;
+        let before = resources_key(&d.symbol_boxes(), 0, 0, &envelope).0;
         d.symbols[2].art = y.clone();
-        assert_ne!(resources_key(&d, 0, &envelope).0, before, "the art of every instance is hashed");
+        assert_ne!(resources_key(&d.symbol_boxes(), 0, 0, &envelope).0, before, "the art of every instance is hashed");
     }
 }
 
@@ -961,5 +734,33 @@ mod nurbs_overlap_tests {
             visit_quad(16, 16, idx.map(|i| p[i]), [[255.0; 4]; 4], |i, _| hits[i] += 1);
         }
         assert!(hits.iter().all(|n| *n == 1));
+    }
+}
+
+#[cfg(test)]
+mod image_resource_tests {
+    use super::*;
+    use vectorcraft_color::{Color, Paint};
+    use vectorcraft_doc::{AppearanceItem, Effect, ImageBlob, ImageObject, StrokeLayer};
+
+    #[test]
+    fn image_resource_key_tracks_pixels_and_outline_walks_are_not_cached() {
+        let mut doc = Document::new(10.0, 10.0);
+        doc.images.insert("pic".into(), ImageBlob::new("image/png", vec![1]));
+        let im = ImageObject { key: "pic".into(), width: 10, height: 10, xf: Affine::IDENTITY, link: None, placement: Default::default(), pixels: None };
+        let mut node = Node::new(doc.alloc_id(), NodeKind::Image(Box::new(im)));
+        let (before, _, walk) = resources_key(&doc.symbol_boxes(), 0, 0, &node);
+        assert!(walk.is_some());
+        let old = doc.images.get("pic").unwrap().clone();
+        doc.images.insert("pic".into(), ImageBlob::new("image/png", vec![2]));
+        assert_ne!(before, resources_key(&doc.symbol_boxes(), 0, 0, &node).0);
+        let mut stroke = StrokeLayer::new(Paint::solid(Color::BLACK), 4.0);
+        stroke.effects.push(Effect { id: "path.outlineObject".into(), params: Default::default(), visible: true });
+        node.appearance.items.push(AppearanceItem::Stroke(stroke));
+        assert!(crate::effects::follows_image_pixels(&node));
+        let (after, _, walk) = resources_key(&doc.symbol_boxes(), 0, 0, &node);
+        assert!(walk.is_none());
+        doc.images.insert("pic".into(), old);
+        assert_ne!(after, resources_key(&doc.symbol_boxes(), 0, 0, &node).0);
     }
 }

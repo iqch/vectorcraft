@@ -1,0 +1,25 @@
+[package]
+name = "craft-nurbs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Portable NURBS objects, regions, areas, SDF Meta and CPU rasterization"
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-nurbs-math.workspace = true
+vectorcraft-geom.workspace = true
+vectorcraft-color.workspace = true
+vectorcraft-pathops.workspace = true
+serde.workspace = true
+image.workspace = true
+vello_cpu.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1.12"
+
+[dev-dependencies]
+serde_json.workspace = true

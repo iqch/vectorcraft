@@ -1,6 +1,7 @@
 *~
 plan/
 /target
+/_target
 /dist
 /corpus
 /log
@@ -13,3 +14,15 @@ __pycache__/
 
 # Personal Python startup
 /scripts/userSetup.py
+matisse
+.webprofiles
+.delta
+.versions
+
+# The shared nightly workflow's scratch checkouts and inputs: the producer requires a clean tree.
+/.nightly-tools
+/.nightly-input
+/craft-i18n
+/*.zip
+
+/scripts/

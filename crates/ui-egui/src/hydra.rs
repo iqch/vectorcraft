@@ -1,5 +1,6 @@
 //! Native Hydra worker orchestration and object controls. No USD Python bindings.
-use crate::{FilePick, VectorcraftApp};
+use crate::VectorcraftApp;
+use craft::host::PickRequest;
 use serde_json::{Value, json};
 use vectorcraft_doc::NodeId;
 use vectorcraft_engine::cmd::hydra::{self as model, Spec};
@@ -92,18 +93,22 @@ pub(crate) fn selected(app: &VectorcraftApp) -> Option<NodeId> {
     doc.doc.node(id).filter(|n| model::is_hydra(n)).map(|_| id)
 }
 
-fn choose_source(app: &mut VectorcraftApp) -> Option<String> {
-    let pick = FilePick { name: String::new(), folder: None, filters: vec![FilePick::filter("USD scene", &["usd", "usda", "usdc", "usdz"])] };
-    app.services.pick_open.as_mut().and_then(|f| f(&pick))
+fn choose_source(app: &mut VectorcraftApp, then: impl FnOnce(&mut VectorcraftApp, String) -> Result<Value, String> + 'static) -> Value {
+    if app.automation_asked() { return Value::Null; }
+    crate::file_asks::ask(app, PickRequest::open("hydra").filter("USD scene", &["usd", "usda", "usdc", "usdz"]), crate::file_asks::Owner::Document, move |app, picked| {
+        let Some(path) = picked.first_path() else { return Ok(Value::Null) };
+        then(app, path.to_string_lossy().into_owned())
+    })
 }
 
 pub(crate) fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
     match id {
         "hydra.new" => Some((|| {
-            let source = p.get("scene").and_then(Value::as_str).map(str::to_string).or_else(|| choose_source(app));
-            let Some(source) = source else {
+            let Some(source) = p.get("scene").and_then(Value::as_str).map(str::to_owned) else {
+                if app.automation_asked() { return Err("An explicit USD scene path is required for automation".into()); }
                 app.hydra_rt.open = true;
-                return Ok(json!({"cancelled":true}));
+                let mut p = p.clone();
+                return Ok(choose_source(app, move |app, path| { p["scene"] = json!(path); app.run("hydra.new", p) }));
             };
             let mut spec = p.get("spec").cloned().unwrap_or_else(|| json!({}));
             if !spec.is_object() {
@@ -450,7 +455,7 @@ fn pump_live(app: &mut VectorcraftApp, ctx: &egui::Context) {
     if is_running(app) {
         return;
     }
-    let now = crate::now_secs();
+    let now = app.now();
     if now - app.hydra_rt.last_live < 0.25 {
         return;
     }
@@ -571,9 +576,7 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     ui.add_sized([ui.available_width() - 220.0, 24.0], egui::TextEdit::singleline(&mut app.hydra_rt.source));
                     if ui.button("Choose USD…").clicked() {
-                        if let Some(path) = choose_source(app) {
-                            app.hydra_rt.source = path;
-                        }
+                        choose_source(app, |app, path| { app.hydra_rt.source = path; Ok(Value::Null) });
                     }
                     if ui.button("Create").clicked() {
                         let path = app.hydra_rt.source.clone();
@@ -640,7 +643,7 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
             if app.hydra_rt.tab == 0 {
                 view_controls(app, ui, id, &mut config, &info);
             } else {
-                scene_controls(app, ui, &mut config, &info, &mut reload, &mut inspect);
+                scene_controls(app, ui, id, &mut config, &info, &mut reload, &mut inspect);
             }
             ui.separator();
             ui.horizontal(|ui| {
@@ -774,18 +777,22 @@ fn view_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, config
     });
 }
 
-fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, config: &mut Spec, info: &Value, reload: &mut bool, inspect: &mut bool) {
+fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, config: &mut Spec, info: &Value, reload: &mut bool, inspect: &mut bool) {
     ui.horizontal(|ui| {
         ui.label("USD");
         ui.add_sized([(ui.available_width() - 275.0).max(120.0), 24.0], egui::TextEdit::singleline(&mut config.scene));
         if ui.button("Replace Scene…").clicked() {
-            if let Some(path) = choose_source(app) {
-                config.scene = path;
-                config.camera.clear();
-                config.excluded_paths.clear();
-                config.frame_scene = true;
-                *reload = true;
-            }
+            let mut replacement = config.clone();
+            choose_source(app, move |app, path| {
+                replacement.scene = path;
+                replacement.camera.clear();
+                replacement.excluded_paths.clear();
+                replacement.frame_scene = true;
+                app.hydra_rt.pending = None;
+                app.run("hydra.set", json!({"id":id.0,"values":replacement}))?;
+                start(app, id, "reload")?;
+                Ok(Value::Null)
+            });
         }
         if ui.button("Reload").clicked() {
             *reload = true;

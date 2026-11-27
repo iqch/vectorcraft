@@ -1,0 +1,19 @@
+[package]
+name = "craft-nurbs-math"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Native rational B-spline geometry and editing"
+
+[lints]
+workspace = true
+
+[dependencies]
+kurbo.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true

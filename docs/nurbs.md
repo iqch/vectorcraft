@@ -17,7 +17,7 @@ Illustrator-parity scores. The baseline desktop build was verified by the contri
 
 ## N1 geometry API
 
-`crates/geom/src/nurbs.rs`: `NurbsCurve` has private validated controls, knots and degree.
+[`craft-nurbs-math/src/nurbs.rs`](https://github.com/iqch/craft-nurbs/blob/v0.1.0/crates/craft-nurbs-math/src/nurbs.rs) (shared since VC.037): `NurbsCurve` has private validated controls, knots and degree.
 Construction accepts degrees 1–3, 2–4096 controls, finite coordinates of magnitude at
 most 1e100, weights in 1e-100..=1e100, and clamped knots normalized to [0,1]. Interior
 multiplicity cannot exceed degree. Invalid requests return `NurbsError`; edits return
@@ -169,7 +169,7 @@ geometry tests pass, including 17 NURBS tests. Coverage includes independent uni
 cubic basis values, seam position/tangent, exact clamping, low-degree elevation, shared
 corner position/weight, removal/join, wraparound corners, outline error, legacy loading,
 serde topology roundtrip, and randomized periodic refinement including the seam.
-A minimized proptest case is retained under crates/geom/proptest-regressions: repeated
+A minimized proptest case is retained under `crates/craft-nurbs-math/proptest-regressions` in the shared repository: repeated
 seam knots required a general insertion span beyond the finite control-array boundary.
 The corrected algorithm validates its affected control range instead of rejecting the span.
 

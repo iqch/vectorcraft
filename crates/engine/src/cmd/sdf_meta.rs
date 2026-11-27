@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create SDF Meta Composition",
             ["Object", "NURBS"],
             None,
-            "{ids?:[id...],weights?:[number...],radius?:number,threshold?:number,detail?:integer,method?:pixar} -> {id}; compose selected closed contours; NURBS debris are ignored",
+            "{name?: string, ids?:[id...],weights?:[number...],radius?:number,threshold?:number,detail?:integer,method?:pixar} -> {id}; compose selected closed contours; NURBS debris are ignored",
             has_doc,
             create
         ),
@@ -128,6 +128,7 @@ fn update(spec: &mut Composition, p: &Value, c: &str) -> Result<()> {
 }
 
 fn create(s: &mut Session, p: &Value) -> Result<Value> {
+    let name = crate::cmd::create::object_name(p, "name", "sdf.meta.create")?;
     let c = "sdf.meta.create";
     let selected = if p.get("ids").is_some() { ids(p, "ids", c)? } else { s.doc()?.selection.objects.clone() };
     if selected.is_empty() || selected.len() > MAX_COMPONENTS {
@@ -194,7 +195,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
                 Arc::new(source_group),
             ],
         );
-        node.name = Some("SDF Meta".into());
+        node.name = Some(name.unwrap_or_else(|| "SDF Meta".into()));
         node.extras_mut().sdf_meta = Some(Box::new(spec));
         doc.insert(parent, usize::MAX, node)?;
         sel.set([id]);

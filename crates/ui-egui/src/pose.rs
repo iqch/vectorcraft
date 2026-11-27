@@ -1,5 +1,6 @@
 //! Pose properties, floating editor controls and file dialogs.
-use crate::{VectorcraftApp, services::FilePick};
+use crate::{VectorcraftApp, file_asks::{self, Owner}};
+use craft::host::{PickRequest, Picked};
 use egui::Ui;
 use serde_json::{Value, json};
 use vectorcraft_doc::{
@@ -24,18 +25,26 @@ pub(crate) fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<R
             return Ok(json!({}));
         }
         if id == "pose.importFile" {
-            let pick = FilePick { name: String::new(), folder: None, filters: vec![FilePick::filter("OpenPose JSON", &["json"])] };
-            let Some(path) = app.services.pick_open.as_mut().and_then(|f| f(&pick)) else {
-                return Ok(json!({"cancelled":true}));
-            };
-            let bytes = app.services.read.as_ref().ok_or("File reading is unavailable")?(&path)?;
-            if bytes.len() > 8 * 1024 * 1024 {
-                return Err("Pose JSON exceeds 8 MiB".into());
-            }
-            let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-            let result = app.run("pose.import", json!({"data":value}))?;
-            app.select_tool("poseEdit");
-            return Ok(result);
+            let request = PickRequest::open("pose").filter("OpenPose JSON", &["json"]);
+            return Ok(file_asks::ask(app, request, Owner::Document, |app, picked| {
+                let bytes = match picked {
+                    Picked::Contents(files) => match files.into_iter().next() {
+                        Some((_, bytes)) => bytes,
+                        None => return Ok(Value::Null),
+                    },
+                    _ => {
+                        let Some(path) = picked.first_path() else { return Ok(Value::Null) };
+                        app.services.read.as_ref().ok_or("File reading is unavailable")?(&path.to_string_lossy())?
+                    }
+                };
+                if bytes.len() > 8 * 1024 * 1024 {
+                    return Err("Pose JSON exceeds 8 MiB".into());
+                }
+                let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let result = app.run("pose.import", json!({"data":value}))?;
+                app.select_tool("poseEdit");
+                Ok(result)
+            }));
         }
         let png = id == "pose.exportPNG";
         let bytes = if png {
@@ -46,16 +55,17 @@ pub(crate) fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<R
         };
         let name = if png { "pose.png" } else { "pose.json" };
         let extension = if png { "png" } else { "json" };
-        let pick = FilePick { name: name.into(), folder: None, filters: vec![FilePick::filter("Pose", &[extension])] };
         if let Some(download) = app.services.download.as_mut() {
             download(name, &bytes)?;
             return Ok(json!({"download":name}));
         }
-        let Some(path) = app.services.pick_save.as_mut().and_then(|f| f(&pick)) else {
-            return Ok(json!({"cancelled":true}));
-        };
-        app.services.write.as_mut().ok_or("File writing is unavailable")?(&path, &bytes)?;
-        Ok(json!({"path":path}))
+        let request = PickRequest::save("pose").file_name(name).filter("Pose", &[extension]);
+        Ok(file_asks::ask(app, request, Owner::Document, move |app, picked| {
+            let Some(path) = picked.first_path() else { return Ok(Value::Null) };
+            let path = path.to_string_lossy().into_owned();
+            app.services.write.as_mut().ok_or("File writing is unavailable")?(&path, &bytes)?;
+            Ok(json!({"path":path}))
+        }))
     })();
     if let Err(error) = &result {
         app.ui.status = error.clone();
@@ -119,14 +129,14 @@ fn settle(app: &mut VectorcraftApp, ctx: &egui::Context) {
 
 pub(crate) fn properties(app: &mut VectorcraftApp, ui: &mut Ui) {
     if selected(app).is_some() {
-        crate::widgets::section_header(ui, "Pose");
+        crate::extension_widgets::section_header(ui, "Pose");
         controls(app, ui);
         ui.separator();
     }
 }
 pub(crate) fn floating(app: &mut VectorcraftApp, ctx: &egui::Context) {
     settle(app, ctx);
-    if app.session.tool_id() != "poseEdit" || app.ui.dialog.is_some() {
+    if app.session.tool_id() != "poseEdit" || crate::dialogs::host::top_dialog(app).is_some() {
         return;
     }
     egui::Window::new("Pose")
@@ -151,7 +161,7 @@ fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
     ui.add_enabled_ui(allowed, |ui| {
         ui.horizontal(|ui| {
             ui.label("Schema");
-            craft_ui::ComboBox::from_id_salt("pose-schema").selected_text(pose.schema.name()).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("pose-schema").selected_text(pose.schema.name()).show_ui(ui, |ui| {
                 ui.selectable_value(&mut pose.schema, Schema::Coco18, "COCO-18");
                 ui.selectable_value(&mut pose.schema, Schema::Body25, "BODY_25");
             });
@@ -181,7 +191,7 @@ fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
                     format!("{} {}", ["Body", "Face", "Left Hand", "Right Hand"].get(part).unwrap_or(&"?"), index)
                 }
             };
-            craft_ui::ComboBox::from_id_salt("joint-choice").selected_text(name(chosen.0, chosen.1)).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("joint-choice").selected_text(name(chosen.0, chosen.1)).show_ui(ui, |ui| {
                 for part in 0..4 {
                     if let Some(joints) = pose.joints(part) {
                         for i in 0..joints.len() {
@@ -240,7 +250,7 @@ fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
     }
     ui.add_enabled_ui(!app.session.in_interaction(), |ui| {
         ui.horizontal(|ui| {
-            if crate::widgets::icon_button(ui, "dc-puppet", "Edit Pose", app.session.tool_id() == "poseEdit", 26.).clicked() {
+            if crate::extension_widgets::icon_button(ui, "dc-puppet", "Edit Pose", app.session.tool_id() == "poseEdit", 26.).clicked() {
                 app.select_tool("poseEdit");
             }
             if ui.button("Mirror").clicked() {

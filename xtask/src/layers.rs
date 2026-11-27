@@ -33,10 +33,12 @@ impl Class {
 /// The layering table. Names are package names without the `vectorcraft-`
 /// prefix.
 pub const TABLE: &[(&str, Class)] = &[
+    ("craft-nurbs-math", Class::Layer(0)),
     ("geom", Class::Layer(0)),
+    ("craft-nurbs", Class::Layer(1)),
     ("color", Class::Layer(0)),
     ("doc", Class::Layer(1)),
-    ("pathops", Class::Layer(2)),
+    ("pathops", Class::Layer(0)),
     ("brush", Class::Layer(2)),
     ("trace", Class::Layer(2)),
     ("text", Class::Layer(2)),
@@ -63,6 +65,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("plugins", Class::Layer(2)),
     ("affinity", Class::Standalone),
     ("scriptcheck", Class::Standalone),
+    ("js", Class::Standalone),
+    ("apischema", Class::Standalone),
 ];
 
 /// Explicit orderings *within* a layer (earlier may be used by later).
@@ -71,7 +75,8 @@ pub const TABLE: &[(&str, Class)] = &[
 /// reuses the CPU reference (`compose`) for LUTs and parity tests. EPS previews use the renderer's
 /// TIFF writer and open Windows metafile previews. Live effects run effect plug-ins.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
-    &["geom", "color"],
+    &["craft-nurbs-math", "geom", "color", "pathops"],
+    &["craft-nurbs", "doc"],
     &["pathops", "effects"],
     &["pathops", "trace"],
     &["text", "effects"],
@@ -83,6 +88,9 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["three-d", "effects"],
     // Inflate cuts its surface's grid cells to the shape with Pathfinder's booleans.
     &["pathops", "three-d"],
+    // Outline Object on an image's fill or stroke follows the outline Image Trace makes of its
+    // opaque area.
+    &["trace", "effects"],
 ];
 
 fn intra_layer_allowed(from: &str, to: &str) -> bool {

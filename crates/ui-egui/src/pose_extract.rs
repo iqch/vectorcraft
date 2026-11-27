@@ -1,7 +1,8 @@
 //! Native asynchronous pose extraction through the shared ONNX worker.
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use crate::{VectorcraftApp, services::FilePick};
+    use crate::VectorcraftApp;
+    use craft::host::PickRequest;
     use serde_json::{Value, json};
     use std::{
         path::{Path, PathBuf},
@@ -236,9 +237,9 @@ mod native {
         Some(result)
     }
     fn start(app: &mut VectorcraftApp) -> Result<Value, String> {
-        start_source(app, None, false)
+        start_source(app, None, false, None)
     }
-    fn start_source(app: &mut VectorcraftApp, source_id: Option<NodeId>, automatic: bool) -> Result<Value, String> {
+    fn start_source(app: &mut VectorcraftApp, source_id: Option<NodeId>, automatic: bool, file_bytes: Option<Vec<u8>>) -> Result<Value, String> {
         if app.pose_extract_rt.job.is_some() {
             return Err("Pose extraction is already running".into());
         }
@@ -258,16 +259,16 @@ mod native {
         if !helper.is_file() {
             return Err("onnx-worker missing; run scripts/build.ps1".into());
         }
-        let (bytes, source) = if app.pose_extract_rt.from_file && source_id.is_none() {
-            let pick = FilePick {
-                name: String::new(),
-                folder: None,
-                filters: vec![FilePick::filter("Raster", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"])],
-            };
-            let Some(path) = app.services.pick_open.as_mut().and_then(|f| f(&pick)) else {
-                return Ok(json!({"cancelled":true}));
-            };
-            (app.services.read.as_ref().ok_or("File reading unavailable")?(&path)?, None)
+        let (bytes, source) = if let Some(bytes) = file_bytes {
+            (bytes, None)
+        } else if app.pose_extract_rt.from_file && source_id.is_none() {
+            if app.automation_asked() { return Err("File picking is unavailable to automation".into()); }
+            let request = PickRequest::open("pose").filter("Raster", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"]);
+            return Ok(crate::file_asks::ask(app, request, crate::file_asks::Owner::Document, move |app, picked| {
+                let Some(path) = picked.first_path() else { return Ok(json!({"cancelled":true})) };
+                let bytes = app.services.read.as_ref().ok_or("File reading unavailable")?(&path.to_string_lossy())?;
+                start_source(app, None, automatic, Some(bytes))
+            }));
         } else {
             let state = app.session.active().ok_or("No document")?;
             let id = source_id
@@ -327,7 +328,7 @@ mod native {
                 && let Some(uid) = app.session.active().map(|s| s.uid)
                 && let Some(index) = app.pose_extract_rt.queued.iter().position(|(doc, _)| *doc == uid)
                 && let Some((_, id)) = app.pose_extract_rt.queued.remove(index)
-                && let Err(error) = start_source(app, Some(id), true)
+                && let Err(error) = start_source(app, Some(id), true, None)
             {
                 app.ui.status = error.clone();
                 app.pose_extract_rt.message = error;
@@ -423,7 +424,7 @@ mod native {
                         ui.radio_value(&mut rt.from_file, false, "Selected Image");
                         ui.radio_value(&mut rt.from_file, true, "File from Disk");
                     });
-                    craft_ui::ComboBox::from_id_salt("pose-extractor")
+                    egui::ComboBox::from_id_salt("pose-extractor")
                         .selected_text(rt.models.get(rt.selected).map_or("Choose a Model", |m| m.name.as_str()))
                         .show_ui(ui, |ui| {
                             for (i, m) in rt.models.iter().enumerate().filter(|(_, m)| !m.detector) {
@@ -436,7 +437,7 @@ mod native {
                         });
                     ui.checkbox(&mut rt.whole_image, "Single Person in Entire Image (No Detector)");
                     ui.add_enabled_ui(!rt.whole_image, |ui| {
-                        craft_ui::ComboBox::from_id_salt("pose-detector")
+                        egui::ComboBox::from_id_salt("pose-detector")
                             .selected_text(rt.models.get(rt.detector).filter(|m| m.detector).map_or("Detector Not Found", |m| m.name.as_str()))
                             .show_ui(ui, |ui| {
                                 for (i, m) in rt.models.iter().enumerate().filter(|(_, m)| m.detector) {
@@ -447,7 +448,7 @@ mod native {
                     });
                     ui.horizontal(|ui| {
                         ui.label("Device");
-                        craft_ui::ComboBox::from_id_salt("pose-device").selected_text(&rt.device).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("pose-device").selected_text(&rt.device).show_ui(ui, |ui| {
                             for device in ["cpu", "cuda", "directml"] {
                                 ui.selectable_value(&mut rt.device, device.into(), device);
                             }

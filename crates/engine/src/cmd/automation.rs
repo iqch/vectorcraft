@@ -6,9 +6,11 @@ use vectorcraft_geom::Affine;
 
 const META: &str = "vectorcraft.userMetadata";
 
+mod raster_filter;
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!(query "document.rasterRegion", "Rasterize Named Region", [], None, "{name: string, width: pixels, height: pixels, exclude?: bool} -> {dataBase64, width, height, bounds}", has_doc, raster),
+        cmd!(query "document.rasterRegion", "Rasterize Named Region", [], None, "{name: string, width: pixels, height: pixels, exclude?: bool, objects?: [exact object names or #Root.Sub/Group.Object paths] (omit/null: visible art; list: ignore visibility; empty: transparent)} -> {dataBase64, width, height, bounds}", has_doc, raster),
         cmd!(
             "image.replaceBytes",
             "Replace Raster Pixels",
@@ -73,6 +75,9 @@ fn raster(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => v.as_bool().ok_or_else(|| bad(c, "exclude must be boolean"))?,
     };
     let mut doc = source.as_ref().clone();
+    if let Some(objects) = p.get("objects").filter(|value| !value.is_null()) {
+        raster_filter::apply(&mut doc, objects)?;
+    }
     if exclude {
         if let Some(node) = ids.first().and_then(|id| doc.node_mut(*id)) {
             node.visible = false;

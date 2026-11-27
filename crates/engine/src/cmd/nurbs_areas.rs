@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create NURBS Areas",
             ["Object", "NURBS"],
             None,
-            "{base?:id, dividers?:[id...]} -> {id}; first selected object is base; closed paths convert to NURBS, rasters use their transformed rectangular boundary and retain image placement; other selected objects are NURBS dividers",
+            "{name?: string, base?:id, dividers?:[id...]} -> {id}; first selected object is base; closed paths convert to NURBS, rasters use their transformed rectangular boundary and retain image placement; other selected objects are NURBS dividers",
             has_doc,
             create
         ),
@@ -155,6 +155,7 @@ fn editable(s: &Session, id: NodeId) -> Result<()> {
 }
 
 fn create(s: &mut Session, p: &Value) -> Result<Value> {
+    let name = crate::cmd::create::object_name(p, "name", CREATE)?;
     let st = s.doc()?;
     if p.get("base").is_some() && id_param(p, "base").is_none_or(|id| id.0 == 0) {
         return Err(bad(CREATE, "invalid base id"));
@@ -237,7 +238,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         let mut output_group = Node::group(output, vec![]);
         output_group.name = Some("NURBS area fills".into());
         let mut node = Node::group(id, vec![Arc::new(output_group), Arc::new(source_group), base_node]);
-        node.name = Some("NURBS Areas".into());
+        node.name = Some(name.unwrap_or_else(|| "NURBS Areas".into()));
         node.opacity = base_opacity;
         node.blend = base_blend;
         let mut spec = Areas::new(base, dividers, output);

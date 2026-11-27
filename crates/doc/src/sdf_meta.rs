@@ -1,150 +1,31 @@
 //! Editable 2D implicit compositions. The Pixar/RiBlobby compact kernel is applied
 //! to signed distances from arbitrary closed contours, rather than ellipsoids.
 //! Derived children are ordinary vector contours and a clipped gradient mesh.
-use crate::{Appearance, Document, LiveShape, Node, NodeId, NodeKind};
-use serde::{Deserialize, Serialize};
+use crate::{Appearance, Document, LiveShape, Node, NodeKind};
 use std::sync::Arc;
-use vectorcraft_geom::{Affine, PathData};
+use vectorcraft_geom::PathData;
 
-mod contours;
-mod field;
-pub use field::{Field, Input, Rendered, render};
-
-pub const MAX_COMPONENTS: usize = 64;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Method {
-    #[default]
-    Pixar,
+pub use craft_nurbs::sdf_meta::{Component, Method, Field, Input, MAX_COMPONENTS};
+pub type Composition = craft_nurbs::sdf_meta::Composition<Appearance>;
+pub struct Rendered { pub outline: PathData, pub mesh: crate::GradientMesh }
+pub fn render(doc: &Document, spec: &Composition) -> Result<Rendered, String> {
+    let result = craft_nurbs::sdf_meta::render(spec, |id| {
+        let node = doc.node(id).ok_or_else(|| format!("Component {id} is missing"))?;
+        if !node.visible { return Ok(None); }
+        // Negative components do not contribute paint (resolved by the shared renderer).
+        Ok(Some(craft_nurbs::sdf_meta::Source {
+            path: source_path(node)?,
+            paint: node.appearance.fill_paint(),
+            opacity: node.opacity * node.appearance.fill().map_or(1.0, |f| f.opacity),
+            even_odd: matches!(&node.kind, NodeKind::Path { rule: vectorcraft_geom::FillRule::EvenOdd, .. }),
+        }))
+    })?;
+    let mesh = crate::GradientMesh { rows: result.mesh.rows, cols: result.mesh.cols, points: result.mesh.points.into_iter().map(|p| crate::live::MeshPoint { p: p.p, color: p.color, opacity: p.opacity, handles: p.handles }).collect() };
+    Ok(Rendered { outline: result.outline, mesh })
 }
 
-impl Method {
-    pub fn label(self) -> &'static str {
-        "Pixar / RiBlobby"
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Component {
-    pub source: NodeId,
-    pub weight: f64,
-    pub enabled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "Wire", into = "Wire")]
-pub struct Composition {
-    pub method: Method,
-    pub components: Vec<Component>,
-    pub radius: f64,
-    pub threshold: f64,
-    pub detail: u16,
-    pub frame: Affine,
-    pub stroke: Appearance,
-    pub output: NodeId,
-    pub outline: NodeId,
-    pub sources: NodeId,
-    pub problem: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Wire {
-    method: Method,
-    components: Vec<Component>,
-    radius: f64,
-    threshold: f64,
-    detail: u16,
-    frame: Affine,
-    stroke: Appearance,
-    output: NodeId,
-    outline: NodeId,
-    sources: NodeId,
-    #[serde(default)]
-    problem: Option<String>,
-}
-impl Composition {
-    pub fn validate(&self) -> Result<(), String> {
-        if self.components.is_empty() || self.components.len() > MAX_COMPONENTS {
-            return Err("Use 1..64 components".into());
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        if self.components.iter().any(|c| c.source.0 == 0 || !seen.insert(c.source) || !c.weight.is_finite() || c.weight.abs() > 16.0) {
-            return Err("Component ids must be distinct; weights must be finite and between -16 and 16".into());
-        }
-        if !self.radius.is_finite()
-            || !(0.01..=1e6).contains(&self.radius)
-            || !self.threshold.is_finite()
-            || !(0.01..=16.0).contains(&self.threshold)
-            || !(32..=256).contains(&self.detail)
-        {
-            return Err("Invalid influence radius, threshold or detail".into());
-        }
-        if !self.frame.as_coeffs().iter().all(|v| v.is_finite()) || !self.frame.inverse().as_coeffs().iter().all(|v| v.is_finite()) {
-            return Err("Invalid composition placement".into());
-        }
-        if [self.output, self.outline, self.sources].iter().any(|id| id.0 == 0)
-            || self.output == self.outline
-            || self.output == self.sources
-            || self.outline == self.sources
-            || self.components.iter().any(|c| [self.output, self.outline, self.sources].contains(&c.source))
-        {
-            return Err("Invalid composition child references".into());
-        }
-        Ok(())
-    }
-    pub fn rename(&mut self, ids: &std::collections::HashMap<NodeId, NodeId>) {
-        for id in [&mut self.output, &mut self.outline, &mut self.sources] {
-            *id = ids.get(id).copied().unwrap_or(*id);
-        }
-        for c in &mut self.components {
-            c.source = ids.get(&c.source).copied().unwrap_or(c.source);
-        }
-    }
-}
-impl TryFrom<Wire> for Composition {
-    type Error = String;
-    fn try_from(w: Wire) -> Result<Self, String> {
-        let v = Self {
-            method: w.method,
-            components: w.components,
-            radius: w.radius,
-            threshold: w.threshold,
-            detail: w.detail,
-            frame: w.frame,
-            stroke: w.stroke,
-            output: w.output,
-            outline: w.outline,
-            sources: w.sources,
-            problem: w.problem,
-        };
-        v.validate()?;
-        Ok(v)
-    }
-}
-impl From<Composition> for Wire {
-    fn from(v: Composition) -> Self {
-        Self {
-            method: v.method,
-            components: v.components,
-            radius: v.radius,
-            threshold: v.threshold,
-            detail: v.detail,
-            frame: v.frame,
-            stroke: v.stroke,
-            output: v.output,
-            outline: v.outline,
-            sources: v.sources,
-            problem: v.problem,
-        }
-    }
-}
-
-/// Read the authored contour, deliberately excluding NURBS debris/render caches.
 pub fn source_path(node: &Node) -> Result<PathData, String> {
-    let mut path = match &node.kind {
+    let path = match &node.kind {
         NodeKind::Path { live: Some(live), path, .. } => match &**live {
             LiveShape::Nurbs { curve, xf, preview, .. } => {
                 if !curve.is_periodic() && !preview.is_closed() {
@@ -160,22 +41,7 @@ pub fn source_path(node: &Node) -> Result<PathData, String> {
         NodeKind::Path { path, .. } => path.clone(),
         _ => return Err("Components must be closed paths or native NURBS curves".into()),
     };
-    if path.subpaths.is_empty() || path.subpaths.iter().any(|s| !s.closed || s.anchors.len() < 2) {
-        return Err("Components must contain closed contours".into());
-    }
-    if path.subpaths.iter().map(|s| s.anchors.len()).sum::<usize>() > 8192 {
-        return Err("Component contour is too complex".into());
-    }
-    // A malformed imported path must not turn field bounds into NaNs.
-    let b = path.bounds().ok_or("Empty contour")?;
-    if ![b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite()) {
-        return Err("Contour contains non-finite coordinates".into());
-    }
-    if b.width() <= 1e-12 || b.height() <= 1e-12 {
-        return Err("Contour has zero area bounds".into());
-    }
-    path.subpaths.retain(|s| !s.anchors.is_empty());
-    Ok(path)
+    craft_nurbs::sdf_meta::validate_path(path)
 }
 
 fn same_path(a: &PathData, b: &PathData) -> bool {

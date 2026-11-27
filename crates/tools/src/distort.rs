@@ -31,7 +31,7 @@ pub use puppet::{
     PinSet, PuppetWarpTool, mesh_for, mesh_for_resolution, mesh_input, rest_and_pins, warp_from_rest, warp_from_rest_with_method,
     warp_from_rest_with_resolution,
 };
-pub use width::{WidthTool, stroke_owner};
+pub use width::{KEEPS_SIZE, WidthTool, stroke_owner};
 
 /// Create a distortion tool by id (None = not one of ours).
 pub fn create(id: &str) -> Option<Box<dyn Tool>> {

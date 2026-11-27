@@ -11,7 +11,15 @@ use vectorcraft_geom::{Affine, BezPath, PathData, Point, Shape, kurbo::Circle};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("pose.create", "Create Pose", [], None, "{schema?: COCO-18|BODY_25} create a neutral editable pose in the page centre", has_doc, create),
+        cmd!(
+            "pose.create",
+            "Create Pose",
+            [],
+            None,
+            "{name?: string, schema?: COCO-18|BODY_25} create a neutral editable pose in the page centre",
+            has_doc,
+            create
+        ),
         cmd!("pose.get", "Pose Data", [], None, "{id?} read editable Pose data", has_doc, get),
         cmd!(
             "pose.gesture",
@@ -150,6 +158,7 @@ fn replace(s: &mut Session, id: NodeId, pose: Pose) -> Result<Value> {
     Ok(json!({"id":id.0}))
 }
 fn create(s: &mut Session, p: &Value) -> Result<Value> {
+    let name = crate::cmd::create::object_name(p, "name", "pose.create")?;
     let center = s.doc()?.doc.artboards.first().map_or(Point::new(200., 200.), |a| a.rect.center());
     let mut pose = Pose::template(center);
     if let Some(value) = p.get("schema") {
@@ -157,6 +166,9 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let id = s.edit("Create Pose", move |doc, sel| {
         let id = insert(doc, pose)?;
+        if let Some(name) = name {
+            doc.node_mut(id).ok_or(crate::EngineError::NoNode(id))?.name = Some(name);
+        }
         sel.objects = vec![id];
         Ok(id)
     })?;
