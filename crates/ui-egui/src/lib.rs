@@ -76,6 +76,7 @@ pub mod recovery;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod remote_session;
 pub mod render_worker;
+pub mod retype_runs;
 pub mod screen_color;
 pub mod script_runs;
 pub mod scripts_menu;
@@ -279,6 +280,8 @@ pub struct VectorcraftApp {
     pub placing: placing::Placing,
     /// Image Traces running off the UI thread ([`trace_runs`]).
     pub trace_runs: trace_runs::TraceRuns,
+    /// Retype's search of the installed fonts, off the UI thread ([`retype_runs`]).
+    pub retype_runs: retype_runs::RetypeRuns,
     /// Data Recovery's timer and startup question ([`recovery`]).
     pub recovery: recovery::Timer,
     /// The Close, Close All or Quit in progress, which asks about each unsaved document in turn.
@@ -300,6 +303,8 @@ pub struct VectorcraftApp {
     pub(crate) missing_font_edit_token: Option<u64>,
     /// The hosted dialogs whose OK the app answers, one record each.
     pub(crate) held: dialogs::host::Held,
+    /// The document whose settings the open Document Setup dialog edits.
+    pub(crate) document_setup_source: Option<(u64, u64)>,
     /// The undo step each value gesture in progress edits under: a scrub or a slider drag is one
     /// step however many values it sets.
     pub(crate) edit_scopes: HashMap<GestureId, UndoScope>,
@@ -313,6 +318,8 @@ pub struct VectorcraftApp {
     pub(crate) three_d: panels::three_d::Model,
     /// The open export option dialogs and what runs after each.
     pub(crate) export_dialogs: dialogs::export_host::ExportDialogs,
+    /// The drawing and loaded contents the open Package dialog saves and collects.
+    pub(crate) package_document: Option<(u64, u64)>,
     /// Save for Web's renders and colour table.
     pub(crate) web_export: dialogs::save_for_web::WebExport,
     /// The Flattener Preview panel's model.
@@ -336,13 +343,13 @@ pub struct VectorcraftApp {
     /// Check Spelling's walk through the documents' type, while its dialog is open.
     pub(crate) spelling: Option<dialogs::check_spelling::SpellingWalk>,
     /// The Character Style Options dialog's live preview.
-    pub(crate) char_style_preview: dialogs::preview::LivePreview,
+    pub(crate) char_style_preview: dialogs::char_style_options::Preview,
     /// The Paragraph Style Options dialog's live preview.
-    pub(crate) para_style_preview: dialogs::preview::LivePreview,
+    pub(crate) para_style_preview: dialogs::char_style_options::Preview,
     /// The Justification dialog, while it is open.
     pub(crate) justification: Option<dialogs::justification::Open>,
     /// The Bullets and Numbering dialog's live preview.
-    pub(crate) bullets_preview: dialogs::preview::LivePreview,
+    pub(crate) bullets_preview: Option<dialogs::bullets_numbering::Preview>,
     /// The paste that waits for the answer to its colour profile question.
     pub(crate) pending_paste: Option<dialogs::profile_mismatch::PasteAsk>,
     /// The missing links' questions, while they are asked.
@@ -380,6 +387,10 @@ pub struct VectorcraftApp {
     /// leaves this `None`).
     #[cfg(test)]
     pub(crate) now_override: Option<f64>,
+    /// The instant `now_override`'s zero stands for, so [`Self::instant`] reads the same test clock
+    /// as an [`craft::ui::runtime::motion::Instant`].
+    #[cfg(test)]
+    pub(crate) clock_origin: craft::ui::runtime::motion::Instant,
     /// An error the next tool choice returns before the engine sees it ([`Self::try_select_tool`]),
     /// so tests can drive a failed switch (production has no such field).
     #[cfg(test)]
@@ -391,13 +402,22 @@ pub struct VectorcraftApp {
 
 impl VectorcraftApp {
     /// Whether a layer that takes the keys (a modal dialog, a popup) showed in the last pass, or a
-    /// modal dialog opened since: a command or a canvas gesture waits while one does. A modeless
-    /// dialog blocks nothing, and the job progress window does not count (its layer has the
-    /// progress role). False before the app has a context.
+    /// modal dialog opened since: a command or a canvas gesture waits while one does. This includes
+    /// job progress, which is a modal layer.
     pub(crate) fn any_dialog_open(&self) -> bool {
+        self.dialog_open(OpenFilter::Modal)
+    }
+
+    /// Whether a question or popup is open. Applying a job's result can close its progress window.
+    pub(crate) fn asking_dialog_open(&self) -> bool {
+        self.dialog_open(OpenFilter::Asks)
+    }
+
+    /// Whether a layer matching the filter, a popup or a pending app modal is open.
+    fn dialog_open(&self, filter: OpenFilter) -> bool {
         // A modeless layer with a focus scope (the canvas's task bar) takes keys too, and blocks nothing.
         let popup = |ctx: &egui::Context| overlay::top(ctx).and_then(|id| overlay::entry(ctx, id)).is_some_and(|e| e.rank == overlay::Rank::Popup);
-        self.ui_ctx.as_ref().is_some_and(|ctx| overlay::any_open(ctx, OpenFilter::Modal) || popup(ctx))
+        self.ui_ctx.as_ref().is_some_and(|ctx| overlay::any_open(ctx, filter) || popup(ctx))
             || self.dialogs().is_some_and(|d| d.with(|h| h.shows_modal()))
     }
 

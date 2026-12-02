@@ -9,7 +9,7 @@ use craft::ui::choice::ChoiceLook;
 use craft::ui::contract::{Bind, CaptionInk, GlyphColon, LinkLabelInk, LinkLabelUnderline, MoveBandCursor, QuietHeader, SectionRhythm};
 use craft::ui::docking::IconGroupSeparator;
 use craft::ui::list::{CommandHighlight, ThumbRows};
-use craft::ui::menu::MenuTitleLook;
+use craft::ui::menu::{MenuTitleLook, MenuTitlePad};
 use craft::ui::patterns::form_dialogs::PresetCardLook;
 use craft::ui::runtime::env::{RootEnv, Scale, ScrubDrags, WindowKey};
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
@@ -31,7 +31,7 @@ use super::state::SYSTEM_CLIPBOARD_POLL;
 use super::{
     Arc, AutomationRoots, ControlRequest, Receiver, Session, UiState, VectorcraftApp, View, ViewInfo, background, canvas, chrome, credits, dialogs,
     edits, export_progress, file_access, file_asks, fileio, font_menu, i18n, io, menus, opening, palette, panel_docking, panels, place, placing,
-    plugin_runs, prefs_dialog, recovery, screen_color, shortcuts, theme, trace_runs, unsaved, updates_ui,
+    plugin_runs, prefs_dialog, recovery, retype_runs, screen_color, shortcuts, theme, trace_runs, unsaved, updates_ui,
 };
 
 mod commands;
@@ -90,7 +90,7 @@ impl VectorcraftApp {
     /// once, gives Data Recovery the host's store and makes a view for each open document.
     pub fn new(mut session: Session, mut services: Services) -> Self {
         // Every entry point (desktop, web, tests) makes the app before its first pass.
-        craft::ui::primitives::register_app_icons(&super::icons::APP_ICONS);
+        super::icons::register();
         craft::ui::primitives::register_app_icons(&super::cursors::CURSOR_ICONS);
         // The font menus and the first file opened need the installed fonts: catalog them now.
         vectorcraft_text::FontDb::global().scan_in_background();
@@ -143,7 +143,9 @@ impl VectorcraftApp {
                 last_ms: 0.0,
                 moved: false,
                 from_worker: false,
-                worker_parts: false,
+                whole_frames: false,
+                view_sized_bounds: None,
+                web_patch_renderer: None,
                 reused: None,
                 waits_for_still: cfg!(target_arch = "wasm32"),
                 still: None,
@@ -155,13 +157,17 @@ impl VectorcraftApp {
                 print_tiling: None,
                 live_paint_gaps: None,
                 find_font: None,
+                missing_fonts: vec![],
                 hidden_chars: Default::default(),
                 spelling: Default::default(),
                 text_nodes: Default::default(),
                 momentary: None,
+                hand: None,
+                zoom_tool: None,
                 selection_box: None,
                 selection_bounds: None,
-                content_bounds: None,
+                selection_marks: None,
+                content_bounds: Vec::new(),
                 variable_rows: None,
                 three_d_exportable: None,
                 pixel_aligned: None,
@@ -169,6 +175,7 @@ impl VectorcraftApp {
                 plugin_keys: Default::default(),
                 placed_keys: Default::default(),
                 view_moved: None,
+                hover_cursor: None,
                 hover_object: None,
                 grab: None,
                 carry_target: None,
@@ -256,6 +263,7 @@ impl VectorcraftApp {
             plugin_runs: Default::default(),
             placing: Default::default(),
             trace_runs: Default::default(),
+            retype_runs: Default::default(),
             recovery: Default::default(),
             closing: None,
             prefs: None,
@@ -266,12 +274,14 @@ impl VectorcraftApp {
             told: Default::default(),
             missing_font_edit_token: None,
             held: Default::default(),
+            document_setup_source: None,
             edit_scopes: Default::default(),
             command_dialog: Default::default(),
             effect_dialogs: Default::default(),
             three_d_dialog: None,
             three_d: Default::default(),
             export_dialogs: Default::default(),
+            package_document: None,
             web_export: Default::default(),
             flattener_preview: Default::default(),
             flatten_dialog: Default::default(),
@@ -306,6 +316,8 @@ impl VectorcraftApp {
             ticked_pass: None,
             #[cfg(test)]
             now_override: None,
+            #[cfg(test)]
+            clock_origin: craft::ui::runtime::motion::now(),
             #[cfg(test)]
             fail_next_tool_choice: None,
             held_tool: Vec::new(),
@@ -372,10 +384,23 @@ impl VectorcraftApp {
         now_secs()
     }
 
+    /// The app's clock as an instant, which the control channel times requests and captures with:
+    /// [`motion::now`](craft::ui::runtime::motion::now), or `now_override` seconds after the app was
+    /// made when a test set it.
+    pub(crate) fn instant(&self) -> craft::ui::runtime::motion::Instant {
+        #[cfg(test)]
+        if let Some(now) = self.now_override {
+            return self.clock_origin + std::time::Duration::from_secs_f64(now.max(0.0));
+        }
+        craft::ui::runtime::motion::now()
+    }
+
     /// Applies the work that finished off the UI thread. It stays pending while a script runs, since
-    /// every change to the documents ends in a busy error until the script ends.
+    /// every change to the documents ends in a busy error until the script ends. Plug-in worker runs
+    /// are still read then, so Cancel and their time budgets still end them ([`plugin_runs::poll`]).
     pub(crate) fn poll_finished_work(&mut self) {
         if self.session.script_running() {
+            plugin_runs::poll(self);
             return;
         }
         background::poll(self);
@@ -383,6 +408,7 @@ impl VectorcraftApp {
         plugin_runs::poll(self);
         trace_runs::poll(self);
         placing::poll(self);
+        retype_runs::poll(self);
     }
 
     /// The language the UI is drawn in: the Preferences window's choice while it is open (so a
@@ -393,6 +419,11 @@ impl VectorcraftApp {
 
     /// A window's raw input, before egui and the keys read it (the host's `raw_input_hook`).
     pub fn raw_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // AppKit consumes the key-down and winit can already have queued its key-up.
+        // Poll before the runtime orders the press and release in this frame's input.
+        if let Some(menu) = self.services.native_menu.as_mut() {
+            menu.poll(ctx);
+        }
         if raw.viewport_id == egui::ViewportId::ROOT {
             use std::sync::atomic::Ordering;
             if !self.remote_settle_hook {
@@ -465,6 +496,7 @@ impl VectorcraftApp {
         }
         font_menu::end_previews(self, &out.ended_previews);
         edits::end_removed(self, &out.removed_gestures);
+        dialogs::three_d::sync_graphics_source(self);
         let lang = self.ui_language();
         if self.host.lang() != lang {
             self.host = Arc::new(self.host.with_lang(lang));
@@ -600,9 +632,10 @@ impl VectorcraftApp {
         crate::addons::select::link_status::refresh(self, now);
         if !self.background.jobs.is_empty()
             || !self.opening.pending.is_empty()
-            || !self.plugin_runs.running.is_empty()
+            || plugin_runs::any_pending(self)
             || !self.placing.pending.is_empty()
             || !self.trace_runs.running.is_empty()
+            || self.retype_runs.running.is_some()
         {
             // Keep the status bar's progress moving and pick the result up when it arrives.
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -625,6 +658,11 @@ impl VectorcraftApp {
         // what waits for them. They install after the control requests are drained, so the frame
         // after the last one opens the files held for them (the desktop app does that before this
         // pass) before a control request waiting for them runs.
+        // A Language pack installed or removed lays the documents out again; while one downloads
+        // the host keeps coming back to look.
+        if self.session.poll_language_packs() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         if self.session.plugins_loading() {
             if self.session.poll_plugin_loads() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -749,17 +787,29 @@ impl VectorcraftApp {
         // PLAN: assumed `chrome::window_title(&VectorcraftApp) -> String` (shell-01 A1 names the call, no row gives its signature; shell-w9).
         let window_title = chrome::window_title(self);
         let shown = AppShell::new(WindowKey::main())
-            .title_bar_if(true, chrome::app_bar)
-            .options_bar(self.ui.control_bar, |ui, _cx, app: &mut VectorcraftApp| {
-                chrome::control_bar(app, ui);
-            })
+            .title_bar_if(true, |_| None, chrome::app_bar)
+            .options_bar(
+                self.ui.control_bar,
+                |_| None,
+                |ui, _cx, app: &mut VectorcraftApp| {
+                    chrome::control_bar(app, ui);
+                },
+            )
             .options_place(Bind::bound(&mut control_bar_place))
-            .status(self.ui.status_bar, |ui, _cx, app: &mut VectorcraftApp| {
-                chrome::status_bar(app, ui);
-            })
-            .bottom(Slot::new(chrome::HINT_SLOT).visible(self.ui.help_bar), |ui, _cx, app: &mut VectorcraftApp| {
-                chrome::hint_bar(app, ui);
-            })
+            .status(
+                self.ui.status_bar,
+                |_| None,
+                |ui, _cx, app: &mut VectorcraftApp| {
+                    chrome::status_bar(app, ui);
+                },
+            )
+            .bottom(
+                Slot::new(chrome::HINT_SLOT).visible(self.ui.help_bar),
+                |_| None,
+                |ui, _cx, app: &mut VectorcraftApp| {
+                    chrome::hint_bar(app, ui);
+                },
+            )
             .window_title(window_title)
             .screen_mode(Bind::given(given))
             .allow_reveal(!self.ui.presenting())
@@ -779,7 +829,13 @@ impl VectorcraftApp {
         export_progress::show(self, ui);
         // After every window this pass may open, and before the palette's field takes the keyboard.
         panel_docking::close_overlays_for_modal(self, &ctx);
+        let drawn_document = self.session.active().map(|st| (st.uid, st.revision));
         dialogs::host::pump(self, &ctx);
+        // The canvas has already painted. A dialog can apply or roll back its preview
+        // on the final input frame, with no further mouse movement to wake the window.
+        if self.session.active().map(|st| (st.uid, st.revision)) != drawn_document {
+            ctx.request_repaint();
+        }
         prefs_dialog::show(self, ui);
         crate::shortcut_editor::show(self, ui);
         credits::open_taken_link(self);
@@ -825,15 +881,21 @@ impl VectorcraftApp {
     }
 }
 
+/// Use the same supported scale for the interface and the canvas. Invalid saved values fall back to 100%.
+fn applied_ui_scaling(saved: f64) -> f32 {
+    if saved.is_finite() && saved > 0.0 { saved.clamp(0.75, 2.0) as f32 } else { 1.0 }
+}
+
 /// The root values the preferences give every frame: the theme, the interface scale (UI Scaling
 /// over the display's `native_ppp`), Show Tool Tips, the zoom stops (100% at `print` screen points
 /// to an inch, [`crate::state::print_ppi`]) and which drags scrub a value (Scrub Numeric Fields: the
 /// side label only, or nothing).
 pub(crate) fn root_env(prefs: &vectorcraft_engine::Prefs, native_ppp: f32, print: Option<f64>) -> RootEnv {
     let (theme, mode, accent) = theme::root_theme(prefs);
-    // A hand-edited preferences file must not scale the interface to nothing.
-    let scaling = if prefs.ui_scaling.is_finite() && prefs.ui_scaling > 0.0 { prefs.ui_scaling as f32 } else { 1.0 };
+    let scaling = applied_ui_scaling(prefs.ui_scaling);
     let mut root = RootEnv::new().theme(theme).mode(mode).accent(accent).scale(Scale::new(scaling)).tooltips(prefs.show_tool_tips);
+    // Painted tool cursors grow with UI Scaling only when Scale Cursor Proportional to UI is on.
+    root = root.cursor_follows_zoom(prefs.scale_cursor_with_ui);
     root.sizes = theme::app_sizes();
     root.values.set(view::zoom_scheme(print, native_ppp));
     root.values.set(if prefs.scrub_numeric_fields { ScrubDrags::LabelOnly } else { ScrubDrags::Off });
@@ -876,8 +938,9 @@ pub(crate) fn root_env(prefs: &vectorcraft_engine::Prefs, native_ppp: f32, print
     root.values.set(ThumbRows::Tight);
     // The Layers Objects search field fills the filter bar up to its Filter button, as production's did.
     root.values.set(ObjectsSearch::Fill);
-    // The menu bar's titles are production's egui buttons: a push button high, 2 points beside the text, rounded.
-    root.values.set(MenuTitleLook::Button);
+    // The menu bar's titles are menu rows with the control padding (`space.pad.control`) on each side of the text.
+    root.values.set(MenuTitleLook::Row);
+    root.values.set(MenuTitlePad::Control);
     // The title bar and the panel headers keep the arrow, over the menu titles too, as production's did.
     root.values.set(MoveBandCursor::Arrow);
     // Document tabs show their title and its `*` in the label's semibold face, as production drew them.
@@ -886,14 +949,17 @@ pub(crate) fn root_env(prefs: &vectorcraft_engine::Prefs, native_ppp: f32, print
     root.values.set(TabCloseLook::Glyph);
     // A collapsed panel column's icon groups stand apart by a hairline, as production drew them.
     root.values.set(IconGroupSeparator::Rule);
-    // New Document's preset cards show blank paper on a flat card, as production drew them.
-    root.values.set(PresetCardLook::Page);
+    // New Document's preset cards show blank paper on a card that rests on a tile, as production drew them.
+    root.values.set(PresetCardLook::PageTile);
     // A bare Tab on the canvas, or with nothing focused, toggles the panels (`window.dock`) instead of moving focus.
     root.tab_toggles_chrome = true;
     // Escape in a text field gives up its focus, reverting any typing, so the next keys are the window's.
     root.escape_leaves_fields = true;
     // A held key repeats its command (Cmd+= keeps zooming in).
     root.shortcuts_repeat = true;
+    // The wheel steps a focused number field only while the pointer is over it; elsewhere it scrolls what is under the
+    // pointer.
+    root.pointer_scoped_field_wheel = true;
     root
 }
 

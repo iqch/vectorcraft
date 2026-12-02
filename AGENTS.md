@@ -87,6 +87,6 @@ For the crates you changed: `cargo fmt`, `cargo clippy -p <crate> --all-targets`
 
 ## Local fork integration rules
 
-- All five shared geometry/color/pathops/NURBS packages come from `https://github.com/iqch/craft-nurbs.git` at one pinned tag and commit. Read its matching `AGENTS.md` and `docs/contracts/` before changing shared behavior. Never restore retired local copies; update the shared library and host lockfile together.
+- VectorCraft owns its local geom/color/pathops packages. Pin craft-nurbs and craft-nurbs-math to the same Git revision; use explicit host adapters for neutral geometry, paint and CMS. Read the matching library contracts. Never import product changes into Craft NURBS just to satisfy a host call.
 - New user-facing labels, help, dialogs, status and errors use English translation keys. Preserve user-authored names, external data, existing catalogs and multilingual fixtures.
 - Local fork deltas contain full changed/new files with repository-relative paths. Document deletions explicitly and preserve uncommitted work. Do not claim a build or test has passed without actual results.

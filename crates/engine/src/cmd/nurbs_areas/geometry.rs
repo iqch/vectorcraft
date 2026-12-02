@@ -1,8 +1,9 @@
 use super::{
-    Affine, Appearance, Arc, Areas, Document, LiveShape, Material, MaterialRef, Node, NodeId, NodeKind, Paint, PathData, Result, bad,
-    data, material, source, store,
+    Affine, Appearance, Arc, Areas, Document, LiveShape, Material, MaterialRef, Node, NodeId, NodeKind, Paint, PathData, Result, bad, data, material,
+    source, store,
 };
 use vectorcraft_doc::nurbs_areas::Area;
+use vectorcraft_doc::nurbs_bridge::Bridge;
 use vectorcraft_geom::FillRule;
 use vectorcraft_pathops::Shape as Input;
 
@@ -29,7 +30,7 @@ fn input(doc: &Document, id: NodeId) -> Option<(vectorcraft_geom::nurbs::NurbsPa
 }
 
 fn outline(input: &(vectorcraft_geom::nurbs::NurbsPath, Affine, bool)) -> Result<PathData> {
-    craft_nurbs::areas::outline(input).map_err(|e| bad("nurbs.areas", e))
+    craft_nurbs::areas::outline(input).map(|p| PathData::from_nurbs(&p)).map_err(|e| bad("nurbs.areas", e))
 }
 
 fn changed(before: &Document, doc: &Document, id: NodeId, spec: &Areas) -> bool {
@@ -117,12 +118,19 @@ fn local_material(doc: &Document, spec: &Areas, owner: NodeId, reference: Materi
 
 struct PartitionHost<'a>(&'a mut Document);
 impl craft_nurbs::areas::AreaHost<vectorcraft_doc::ImageObject> for PartitionHost<'_> {
-    fn allocate_id(&mut self) -> std::result::Result<NodeId, String> { Ok(self.0.alloc_id()) }
-    fn is_shared(&self, reference: MaterialRef) -> bool { shared(self.0, reference) }
-    fn external_material(&self, reference: MaterialRef) -> Option<Material> { material(self.0, reference) }
+    fn allocate_id(&mut self) -> std::result::Result<NodeId, String> {
+        Ok(self.0.alloc_id())
+    }
+    fn is_shared(&self, reference: MaterialRef) -> bool {
+        shared(self.0, reference)
+    }
+    fn external_material(&self, reference: MaterialRef) -> Option<craft_nurbs::areas::Material<vectorcraft_doc::ImageObject>> {
+        material(self.0, reference).map(|m| m.to_shared())
+    }
 }
 fn partition(doc: &mut Document, owner: NodeId, spec: &mut Areas, shapes: &[Input]) -> Result<()> {
-    craft_nurbs::areas::partition(&mut PartitionHost(doc), owner, spec, shapes).map_err(|e| bad("nurbs.areas", e))
+    let shapes: Vec<_> = shapes.iter().map(|s| craft_nurbs::pathops::Shape::new(s.path.to_nurbs(), s.rule.to_nurbs(), s.key)).collect();
+    vectorcraft_doc::nurbs_areas::partition(&mut PartitionHost(doc), owner, spec, &shapes).map_err(|e| bad("nurbs.areas", e))
 }
 
 pub(super) fn clip_node(id: NodeId, path: PathData) -> Node {
@@ -137,7 +145,7 @@ pub(super) fn clip_node(id: NodeId, path: PathData) -> Node {
 
 /// Cover the area in object coordinates; the shared image transform is relative to this fit.
 pub(super) fn raster_cover(spec: &Areas, face: &Area, image: &vectorcraft_doc::ImageObject) -> Result<Affine> {
-    craft_nurbs::areas::raster_cover(spec, face, image).map_err(|e| bad("nurbs.areas", e))
+    vectorcraft_doc::nurbs_areas::raster_cover(spec, face, image).map_err(|e| bad("nurbs.areas", e))
 }
 
 fn remember_rasters(doc: &Document, owner: NodeId, spec: &mut Areas) -> Result<()> {

@@ -69,13 +69,15 @@ static EMBEDDED: &Embedded = &[
     ("fi", "", include_str!("i18n/fi.tsv")),
     ("tr", "", include_str!("i18n/tr.tsv")),
     ("ca", "", include_str!("i18n/ca.tsv")),
+    ("ar", "", include_str!("i18n/ar.tsv")),
 ];
 
 /// The codes of [`EMBEDDED`] the interface offers. Browsers cannot use the native installed-font
 /// fallback, so on the web a language whose text would be missing-glyph boxes (Gujarati without a
-/// bundled Gujarati face) is not offered, including when restoring a preference.
+/// bundled Gujarati face) is not offered, including when restoring a preference. Arabic is kept
+/// unavailable to users until the shared catalog in `storytold/craft-i18n` is consumed.
 fn offered_codes(web: bool, gujarati_font: bool) -> Vec<&'static str> {
-    EMBEDDED.iter().map(|(code, ..)| *code).filter(|code| *code != "gu" || !web || gujarati_font).collect()
+    EMBEDDED.iter().map(|(code, ..)| *code).filter(|code| *code != "ar" && (*code != "gu" || !web || gujarati_font)).collect()
 }
 
 /// The one catalog set of the process, built on first use.
@@ -141,7 +143,7 @@ impl LangExt for Lang {
     }
 
     fn complete_menus(self) -> bool {
-        self != Lang::EN
+        self != Lang::EN && self.code() != "ar"
     }
 
     fn from_code(code: &str) -> Option<Lang> {
@@ -299,6 +301,33 @@ pub fn tr_id<'a>(lang: Lang, id: &str, label: &'a str) -> &'a str {
 /// [`tr_id`] in the current language.
 pub fn t_id<'a>(id: &str, label: &'a str) -> &'a str {
     tr_id(current(), id, label)
+}
+
+/// The Effect menu's label of effect `id` in `lang`: an `@id` row for the effect's id, else the
+/// row of its English menu label. A plug-in effect's label is the plug-in's own text. `None` for
+/// an id that names no effect. The Effect menu, History, Edit › Undo and Redo, the Appearance
+/// panel and the effect dialogs all name an effect through this lookup.
+pub fn effect_menu_label(lang: Lang, id: &str) -> Option<String> {
+    match built_in_effect_label(id) {
+        Some(label) => Some(tr_id(lang, id, label).to_string()),
+        None => vectorcraft_plugins::effect::plugin_id(id).and_then(|_| vectorcraft_effects::effect_info(id)).map(|info| info.label.to_string()),
+    }
+}
+
+/// [`effect_menu_label`] without its trailing ellipsis: an effect's name in `lang`.
+pub fn effect_name(lang: Lang, id: &str) -> Option<String> {
+    effect_menu_label(lang, id).map(|s| s.trim_end_matches('…').to_string())
+}
+
+/// Does `lang`'s catalog name built-in effect `id`: an `@id` row for the id, or a row for its
+/// English menu label?
+pub fn has_effect_name(lang: Lang, id: &str) -> bool {
+    built_in_effect_label(id).is_some_and(|label| i18n().get(lang, "@id", id).is_some() || has(lang, label))
+}
+
+/// The English Effect menu label of built-in effect `id`.
+fn built_in_effect_label(id: &str) -> Option<&'static str> {
+    vectorcraft_effects::built_in_effect(id).map(|(_, label)| label)
 }
 
 /// Fill `{name}` placeholders in one pass: a value that holds `{name}` text stays as it is.

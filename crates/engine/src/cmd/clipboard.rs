@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Swatch Conflicts",
             [],
             None,
-            "{profileMismatch?: as edit.paste} → {swatches: [{name, document, clipboard, spot}]} the global or spot swatches the copied objects use whose name the active document gives another colour (`document`/`clipboard`: #rrggbb, the pasted colour as the paste brings it, converted when profileMismatch or the policy converts it): Paste asks Merge or Add for each (pass the answer as edit.paste* {swatchConflict}). Pasting back into the document the objects came from raises none, unless the paste converts its colours",
+            "{profileMismatch?: as edit.paste, allArtboards?: false (true: for edit.pasteOnAllArtboards, which leaves the background colors of copied artboards behind)} → {swatches: [{name, document, clipboard, spot}]} the global or spot swatches the copied objects use whose name the active document gives another colour (`document`/`clipboard`: #rrggbb, the pasted colour as the paste brings it, converted when profileMismatch or the policy converts it): Paste asks Merge or Add for each (pass the answer as edit.paste* {swatchConflict}). Pasting back into the document the objects came from raises none, unless the paste converts its colours",
             has_doc,
             conflicts
         ),
@@ -568,9 +568,12 @@ fn import_svg(s: &mut Session, p: &Value) -> Result<Value> {
 fn conflicts(s: &mut Session, p: &Value) -> Result<Value> {
     let hex = |w: &Swatch| w.paint.color().map(|c| c.to_hex());
     // The swatches as the paste brings them: converted from another profile when it converts.
-    let profile = super::colormgmt::PasteProfile::param(p, "clipboard.conflicts")?;
+    const CMD: &str = "clipboard.conflicts";
+    let profile = super::colormgmt::PasteProfile::param(p, CMD)?;
+    // Paste on All Artboards leaves the copied artboards, and so their backgrounds, behind.
+    let all_artboards = super::switch_or(p, "allArtboards", false, CMD)?;
     let st = s.doc()?;
-    let (converted, _) = super::colormgmt::paste_profiles(&s.clipboard, &st.doc, profile, true);
+    let (converted, _) = super::colormgmt::paste_profiles(&s.clipboard, &st.doc, profile, !all_artboards);
     let list: Vec<Value> = converted
         .as_ref()
         .unwrap_or(&s.clipboard)
@@ -693,9 +696,13 @@ mod tests {
         let c = s.execute("object.compoundPath.make", &json!({})).unwrap()["id"].as_u64().unwrap();
         assert_eq!(c, layer, "the scenario needs the id to be reused");
         s.execute("edit.paste", &json!({})).unwrap();
-        let d = &s.doc().unwrap().doc;
+        let st = s.doc().unwrap();
+        let d = &st.doc;
         let compound = d.node(NodeId(c)).unwrap();
-        assert!(compound.children().unwrap().iter().all(|ch| matches!(ch.kind, vectorcraft_doc::NodeKind::Path { .. })));
+        assert_eq!(compound.children().unwrap().len(), 1, "the compound path holds only the rectangle it was made from");
+        let pasted = st.selection.objects.clone();
+        assert_eq!(pasted.len(), 1);
+        assert!(d.parent_of(pasted[0]).is_some_and(|p| d.node(p).unwrap().is_layer()), "the copy lands on a layer");
     }
 
     #[test]

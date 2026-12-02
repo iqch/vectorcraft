@@ -1,27 +1,44 @@
 //! Editable 2D implicit compositions. The Pixar/RiBlobby compact kernel is applied
 //! to signed distances from arbitrary closed contours, rather than ellipsoids.
 //! Derived children are ordinary vector contours and a clipped gradient mesh.
+use crate::nurbs_bridge::{self, Bridge};
 use crate::{Appearance, Document, LiveShape, Node, NodeKind};
 use std::sync::Arc;
 use vectorcraft_geom::PathData;
 
-pub use craft_nurbs::sdf_meta::{Component, Method, Field, Input, MAX_COMPONENTS};
+pub use craft_nurbs::sdf_meta::{Component, Field, Input, MAX_COMPONENTS, Method};
 pub type Composition = craft_nurbs::sdf_meta::Composition<Appearance>;
-pub struct Rendered { pub outline: PathData, pub mesh: crate::GradientMesh }
+pub struct Rendered {
+    pub outline: PathData,
+    pub mesh: crate::GradientMesh,
+}
 pub fn render(doc: &Document, spec: &Composition) -> Result<Rendered, String> {
-    let result = craft_nurbs::sdf_meta::render(spec, |id| {
-        let node = doc.node(id).ok_or_else(|| format!("Component {id} is missing"))?;
-        if !node.visible { return Ok(None); }
-        // Negative components do not contribute paint (resolved by the shared renderer).
-        Ok(Some(craft_nurbs::sdf_meta::Source {
-            path: source_path(node)?,
-            paint: node.appearance.fill_paint(),
-            opacity: node.opacity * node.appearance.fill().map_or(1.0, |f| f.opacity),
-            even_odd: matches!(&node.kind, NodeKind::Path { rule: vectorcraft_geom::FillRule::EvenOdd, .. }),
-        }))
+    let result = nurbs_bridge::with_cms(|| {
+        craft_nurbs::sdf_meta::render(spec, |id| {
+            let node = doc.node(id).ok_or_else(|| format!("Component {id} is missing"))?;
+            if !node.visible {
+                return Ok(None);
+            }
+            // Negative components do not contribute paint (resolved by the shared renderer).
+            Ok(Some(craft_nurbs::sdf_meta::Source {
+                path: source_path(node)?.to_nurbs(),
+                paint: node.appearance.fill_paint().to_nurbs(),
+                opacity: node.opacity * node.appearance.fill().map_or(1.0, |f| f.opacity),
+                even_odd: matches!(&node.kind, NodeKind::Path { rule: vectorcraft_geom::FillRule::EvenOdd, .. }),
+            }))
+        })
     })?;
-    let mesh = crate::GradientMesh { rows: result.mesh.rows, cols: result.mesh.cols, points: result.mesh.points.into_iter().map(|p| crate::live::MeshPoint { p: p.p, color: p.color, opacity: p.opacity, handles: p.handles }).collect() };
-    Ok(Rendered { outline: result.outline, mesh })
+    let mesh = crate::GradientMesh {
+        rows: result.mesh.rows,
+        cols: result.mesh.cols,
+        points: result
+            .mesh
+            .points
+            .into_iter()
+            .map(|p| crate::live::MeshPoint { p: p.p, color: vectorcraft_color::Color::from_nurbs(&p.color), opacity: p.opacity, handles: p.handles })
+            .collect(),
+    };
+    Ok(Rendered { outline: PathData::from_nurbs(&result.outline), mesh })
 }
 
 pub fn source_path(node: &Node) -> Result<PathData, String> {
@@ -41,7 +58,7 @@ pub fn source_path(node: &Node) -> Result<PathData, String> {
         NodeKind::Path { path, .. } => path.clone(),
         _ => return Err("Components must be closed paths or native NURBS curves".into()),
     };
-    craft_nurbs::sdf_meta::validate_path(path)
+    craft_nurbs::sdf_meta::validate_path(path.to_nurbs()).map(|p| PathData::from_nurbs(&p))
 }
 
 fn same_path(a: &PathData, b: &PathData) -> bool {

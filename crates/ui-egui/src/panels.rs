@@ -64,18 +64,21 @@ use craft::keymap::CommandRef;
 use craft::theme::Srgba;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::{IconButton, Link, PopupMark};
-use craft::ui::choice::SwatchSpacing;
-use craft::ui::contract::{Bind, CommandSet as _, Entry, ListDrag, PopupKind, Props as _, Show as _, ShowContainer as _, Sizing, Trigger};
+use craft::ui::choice::{Radio, RadioGroup, SwatchSpacing};
+use craft::ui::contract::{
+    Bind, CaptionColumn, CommandSet as _, Entry, Gap, LabelScheme, ListDrag, Pad, PopupKind, Props as _, Show as _, ShowContainer as _, Sizing,
+    Trigger,
+};
 use craft::ui::display::{Divider, Shade, Text};
 use craft::ui::form::{Field, FieldGroup};
-use craft::ui::layout_components::Row;
+use craft::ui::layout_components::{Row, Stack};
 use craft::ui::menu::{Menu, PanelMenu, PanelRow};
 use craft::ui::notices::{Notice, NoticeIcon, NoticeLayout};
 use craft::ui::pickers::Select;
 use craft::ui::popover::Popover;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::commands::CommandStates;
-use craft::ui::runtime::env::Label;
+use craft::ui::runtime::env::{Label, with_env};
 use craft::ui::sections::{HeaderStrength, Section};
 use craft::ui::text::{NumberField, link_toggle};
 use egui::Ui;
@@ -104,10 +107,22 @@ pub(crate) fn corner_radius(app: &VectorcraftApp, n: &Node) -> Option<f64> {
     corner_style(app, n).0
 }
 
-/// The radius and kind of the corners [`corner_radius`] reads, each None when they differ.
+/// The radius and kind of the corners [`corner_radius`] reads, each None when they differ. The
+/// radius is a document length ([`corner_length`]).
 pub(crate) fn corner_style(app: &VectorcraftApp, n: &Node) -> (Option<f64>, Option<CornerKind>) {
     let partial = app.session.active().and_then(|d| d.selection.partial(n.id));
-    LiveCorners::of(n).map_or((None, None), |c| c.style(&c.picked(partial)))
+    let Some(c) = LiveCorners::of(n) else { return (None, None) };
+    let corners = c.picked(partial);
+    let mut radii = corners.iter().map(|k| corner_length(&c, *k));
+    let radius = radii.next().filter(|first| radii.all(|r| (r - first).abs() < 1e-9));
+    (radius, c.style(&corners).1)
+}
+
+/// The radius asked for at corner `k`, as a document length, even where it draws smaller. A
+/// relative radius is stored as a fraction of the corner's largest; the fields and
+/// `object.setLiveShape` take lengths.
+pub(crate) fn corner_length(c: &LiveCorners, k: usize) -> f64 {
+    if c.radii_relative() { c.radius(k) * c.corner(k).map_or(0.0, |c| c.max_radius()) } else { c.radius(k) }
 }
 
 /// One entry per corner kind, labelled as the Corners dialog labels them.
@@ -141,22 +156,27 @@ pub(crate) fn corner_radius_row(app: &mut VectorcraftApp, ui: &mut Ui, n: &Node)
 }
 
 /// The Corner select of a live rectangle whose corners share one radius field: the kind of all
-/// four corners, also while some of them are Direct-Selected, blank when they differ. A pick sets
-/// it on every corner of each selected live rectangle ([`set_rectangle_kinds`]).
+/// four corners, also while some of them are Direct-Selected, blank when they differ. It is one
+/// number cell wide, as the Corner Radius field above it is. A pick sets it on every corner of each
+/// selected live rectangle ([`set_rectangle_kinds`]).
 fn corner_kind_row(app: &mut VectorcraftApp, ui: &mut Ui, n: &Node) {
     let Some(lc) = LiveCorners::of(n) else { return };
     let entries = corner_entries();
-    let current = lc.style(&lc.all()).1;
-    let picked = Field::new(tl!("Corner")).show(ui, |ui, _| corner_select(ui, tl!("Corner"), current, &entries)).inner.flatten();
+    let current = lc.style(&lc.all()).1.map_or(Mixed::Mixed, Mixed::Same);
+    let picked = Field::new(tl!("Corner"))
+        .show(ui, |ui, _| Select::new(tl!("Corner"), Bind::given(current), &entries).number_cell().show(ui).events.committed().copied())
+        .inner
+        .flatten();
     if let Some(kind) = picked {
         set_rectangle_kinds(app, kind, None);
     }
 }
 
 /// A select of the corner kinds named `name`, showing `current` (blank for None), as wide as its
-/// widest kind, so it fits beside a corner's radius field. Returns the kind picked.
+/// widest kind, so it fits beside a corner's radius field. Returns the kind chosen, not one only
+/// highlighted in the open list.
 fn corner_select(ui: &mut Ui, name: &'static str, current: Option<CornerKind>, entries: &[Entry<CornerKind>]) -> Option<CornerKind> {
-    Select::new(name, Bind::given(current.map_or(Mixed::Mixed, Mixed::Same)), entries).sizing(Sizing::Content).show(ui).value().copied()
+    Select::new(name, Bind::given(current.map_or(Mixed::Mixed, Mixed::Same)), entries).sizing(Sizing::Content).show(ui).events.committed().copied()
 }
 
 /// Set `kind` on corner `corner` (every corner for None) of each selected live rectangle
@@ -202,27 +222,37 @@ fn rectangle_corners() -> [(usize, &'static str, &'static str); 4] {
 }
 
 /// One Corner Radius field and one Corner select per corner of a live rectangle, each pair on its
-/// own row after the corner's label, the labels in one column; in a panel too narrow for that,
-/// each select wraps under its field. A value typed or a kind picked is set on that corner alone,
-/// of each selected live rectangle ([`set_rectangle_corners`]).
+/// own row after the corner's label, the labels in one column at its start; in a panel too narrow
+/// for that, each select wraps under its field. A value typed or a kind picked is set on that
+/// corner alone, of each selected live rectangle ([`set_rectangle_corners`]).
 fn corner_fields(app: &mut VectorcraftApp, ui: &mut Ui, n: &Node) {
     let Some(lc) = LiveCorners::of(n) else { return };
     let lengths = general_lengths(app);
     let entries = corner_entries();
     let mut radii = Vec::new();
     let mut kinds = Vec::new();
-    FieldGroup::new(tl!("Corners")).show(ui, |ui, _| {
-        for (k, label, corner) in rectangle_corners() {
-            Field::new(label).show(ui, |ui, _| {
-                Row::new().wrap(true).show(ui, |ui, _| {
-                    radii.push((k, NumberField::length(label, Bind::given(Some(lc.radius(k))), lengths).show(ui).edit));
-                    if let Some(kind) = corner_select(ui, corner, Some(lc.kind(k)), &entries) {
-                        kinds.push((k, kind));
-                    }
-                });
+    // An inline form whose captions share one column: each label starts the column and the fields
+    // after the labels line up.
+    with_env(
+        ui,
+        |scope| {
+            scope.values.set(CaptionColumn::SHARED);
+        },
+        |ui| {
+            FieldGroup::new(tl!("Corners")).labels(LabelScheme::Inline).show(ui, |ui, _| {
+                for (k, label, corner) in rectangle_corners() {
+                    Field::new(label).show(ui, |ui, _| {
+                        Row::new().wrap(true).show(ui, |ui, _| {
+                            radii.push((k, NumberField::length(label, Bind::given(Some(corner_length(&lc, k))), lengths).show(ui).edit));
+                            if let Some(kind) = corner_select(ui, corner, Some(lc.kind(k)), &entries) {
+                                kinds.push((k, kind));
+                            }
+                        });
+                    });
+                }
             });
-        }
-    });
+        },
+    );
     for (k, edit) in &radii {
         apply_edits(app, edit, EditPath::Scope, |app, v: &Option<f64>, _| {
             // A negative radius typed in rounds nothing: the command takes 0 or more.
@@ -272,6 +302,117 @@ pub(crate) fn command_icon(id: &str) -> Option<&'static str> {
         Button::Distribute(axis, v) => in_table(&align::DISTRIBUTE, axis, v),
         Button::Spacing("vertical") => Some("dc-dist-vspace"),
         Button::Spacing(_) => Some("dc-dist-hspace"),
+    }
+}
+
+/// The corners that the Corners link, its pop-up and the Corner Radius field beside it edit:
+/// [`picked_corners`].
+pub(crate) struct PickedCorners {
+    /// `object.setLiveShape`'s `items`: `{id, corners}` for each path.
+    pub items: Vec<Value>,
+    /// The radius the corners share, as a document length; None when they differ.
+    pub radius: Option<f64>,
+    /// The kind the corners share; None when they differ.
+    pub kind: Option<CornerKind>,
+    /// Whether their paths store relative radii; None when the paths differ.
+    pub relative: Option<bool>,
+}
+
+/// The picked corners of the selection: for each selected path with Live Corners, the corners
+/// holding a Direct-Selected anchor, or every corner of a path selected whole. A path whose
+/// selected anchors hold no corner adds none. None when no path adds a corner.
+pub(crate) fn picked_corners(app: &VectorcraftApp) -> Option<PickedCorners> {
+    fn shared<T: Copy>(values: &[T], same: impl Fn(T, T) -> bool) -> Option<T> {
+        let (&first, rest) = values.split_first()?;
+        rest.iter().all(|v| same(*v, first)).then_some(first)
+    }
+    let st = app.session.active()?;
+    let (mut items, mut radii, mut kinds, mut relative) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for &id in &st.selection.objects {
+        let Some(lc) = st.doc.node(id).and_then(LiveCorners::of) else { continue };
+        let corners = st.selection.partial(id).map_or_else(|| lc.all(), |anchors| lc.corners_of(anchors));
+        if corners.is_empty() {
+            continue;
+        }
+        for &k in &corners {
+            radii.push(corner_length(&lc, k));
+            kinds.push(lc.kind(k));
+        }
+        relative.push(lc.radii_relative());
+        items.push(json!({"id": id, "corners": corners}));
+    }
+    if items.is_empty() {
+        return None;
+    }
+    Some(PickedCorners {
+        items,
+        radius: shared(&radii, |a, b| (a - b).abs() < 1e-9),
+        kind: shared(&kinds, |a, b| a == b),
+        relative: shared(&relative, |a, b| a == b),
+    })
+}
+
+/// Run `object.setLiveShape` with `p` (a `kind`, `radius` or `relativeRadii`) on `picked`'s
+/// corners: one undo step, or none when nothing changes. `App::run` reports a failure in the
+/// status bar.
+pub(crate) fn set_picked_corners(app: &mut VectorcraftApp, picked: &PickedCorners, mut p: Value) {
+    p["items"] = json!(picked.items);
+    app.run("object.setLiveShape", p).ok();
+}
+
+/// The Corners link of the Control bar and the Properties panel: a click on it opens or closes
+/// [`corners_popup`] under it.
+pub(crate) fn corners_link(app: &mut VectorcraftApp, ui: &mut Ui) {
+    let link = option_link(tl!("Corners")).tooltip(tl!("Corner options")).show(ui).response;
+    Popover::new(tl!("Corner options"), Bind::kept())
+        .overlay(|overlay| overlay.opened_by(&link, Trigger::Click))
+        .show(ui, |ui, _| corners_popup(app, ui));
+}
+
+/// The Corners pop-up: the corner kind, the radius (blank while the picked corners differ) and
+/// the rounding, Relative or Absolute (neither while their paths differ), of the picked corners
+/// ([`picked_corners`]). Each change sets them on those corners alone, in one undo step.
+fn corners_popup(app: &mut VectorcraftApp, ui: &mut Ui) {
+    let Some(picked) = picked_corners(app) else { return };
+    let lengths = general_lengths(app);
+    let (mut set, mut radius) = (None, None);
+    Stack::new().show(ui, |ui, _| {
+        Field::new(tl!("Corner")).show(ui, |ui, _| {
+            let group = RadioGroup::new(tl!("Corner"), Bind::given(picked.kind)).show(ui, |ui, _| {
+                Stack::new().show(ui, |ui, _| {
+                    for k in CornerKind::ALL {
+                        Radio::new(Some(k)).label(crate::dialogs::corners::kind_label(k)).show(ui);
+                    }
+                });
+            });
+            if let Some(Some(k)) = group.output.events.committed() {
+                set = Some(json!({"kind": k}));
+            }
+        });
+        Field::new(tl!("Radius")).show(ui, |ui, _| {
+            radius = Some(NumberField::length(tl!("Radius"), Bind::given(picked.radius), lengths).show(ui).edit);
+        });
+        let rounding = RadioGroup::new(tl!("Rounding"), Bind::given(picked.relative)).show(ui, |ui, _| {
+            Row::new().show(ui, |ui, _| {
+                Radio::new(Some(true)).label(tl!("Relative")).show(ui);
+                Radio::new(Some(false)).label(tl!("Absolute")).show(ui);
+            });
+        });
+        if let Some(Some(on)) = rounding.output.events.committed() {
+            set = Some(json!({"relativeRadii": on}));
+        }
+    });
+    // Applied after the Stack, whose body runs twice (measure, then real), as the radios' `set`.
+    if let Some(radius) = radius {
+        apply_edits(app, &radius, EditPath::Scope, |app, v: &Option<f64>, _| {
+            // A negative radius typed in rounds nothing: the command takes 0 or more.
+            if let Some(r) = v {
+                set_picked_corners(app, &picked, json!({"radius": r.max(0.0)}));
+            }
+        });
+    }
+    if let Some(p) = set {
+        set_picked_corners(app, &picked, p);
     }
 }
 
@@ -409,8 +550,7 @@ static PANEL_MENUS: &[PanelMenuSource] = &[
         },
         run: |app, id, _| {
             let command = HarmonyCommand::from_ref(&CommandRef::new(id))?;
-            color_guide::run(app, command);
-            Some(Ok(Value::Null))
+            Some(color_guide::run(app, command).map(|()| Value::Null))
         },
     },
     menu!("stroke", stroke),
@@ -480,6 +620,16 @@ pub(crate) fn panel_menu_states(app: &VectorcraftApp, states: &mut CommandStates
     crate::canvas::task_bar::menu_states(app, states);
 }
 
+/// Names the panel menu rows `rows` in `states`, each by its English label shown in the UI language: a row the menu bar
+/// and the keymap do not list has no catalog label, and shows its command id without one. The state set for a row
+/// keeps its enabled and checked flags.
+pub(crate) fn name_rows<'a>(states: &mut CommandStates, rows: impl IntoIterator<Item = (CommandRef, &'a str)>) {
+    for (command, label) in rows {
+        let state = states.get(&command).cloned().unwrap_or_default();
+        states.set(command, state.title(crate::i18n::t(label)));
+    }
+}
+
 /// Runs panel menu command `id` when a panel runs it itself; `None` otherwise.
 pub(crate) fn run_menu_command(app: &mut VectorcraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
     if id == "ui.libraryPanel.add" {
@@ -537,11 +687,33 @@ pub(crate) fn mixed_paints(app: &VectorcraftApp, ctx: &egui::Context) -> (bool, 
     match pstate::<Option<(Key, (bool, bool))>>(ctx, "proxy-mixed") {
         Some((k, mixed)) if k == key => mixed,
         _ => {
-            let mixed = app.session.proxy_mixed();
+            let mixed = walk_mixed_paints(app);
             set_pstate(ctx, "proxy-mixed", Some((key, mixed)));
             mixed
         }
     }
+}
+
+/// [`mixed_paints`] for readers without a `Ui`, such as the panel menus' states: from the same cache while the app
+/// has its interface context, else from a walk of the selection.
+pub(crate) fn mixed_paints_now(app: &VectorcraftApp) -> (bool, bool) {
+    match &app.ui_ctx {
+        Some(ctx) => mixed_paints(app, ctx),
+        None => walk_mixed_paints(app),
+    }
+}
+
+/// [`vectorcraft_engine::Session::proxy_mixed`], which walks the selection.
+fn walk_mixed_paints(app: &VectorcraftApp) -> (bool, bool) {
+    #[cfg(test)]
+    MIXED_PAINT_WALKS.set(MIXED_PAINT_WALKS.get() + 1);
+    app.session.proxy_mixed()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`walk_mixed_paints`] walked the selection on this thread.
+    pub(crate) static MIXED_PAINT_WALKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// The stroke the Stroke panel, Control bar and Properties show: while the Type tool edits text,
@@ -620,12 +792,13 @@ pub(crate) fn proxy(app: &mut VectorcraftApp, ui: &mut Ui) {
     };
     let wells = [well(tl!("Fill"), &fill, mixed.0), well(tl!("Stroke"), &stroke, mixed.1).ring(true)];
     let active = if app.session.fill_active { Well::Primary } else { Well::Secondary };
+    let current = app.session.active().map(|st| (st.uid, st.reverts));
     let out = SwatchPair::new(tl!("Fill and Stroke"), wells, Bind::given(active))
         .swap_button(tl!("Swap Fill and Stroke"))
         .default_button(tl!("Default Fill and Stroke"))
         .popover(false)
         .drags([Some(PanelDrag::paint(fill)), Some(PanelDrag::paint(stroke))])
-        .accepts(move |well, drag| takes_drop(mixed, well, drag))
+        .accepts(move |well, drag| takes_drop(mixed, well, drag) && !drag.stale_rows(current))
         .show(ui);
     proxy_events(app, &out);
     if let Some((well, drag)) = &out.dropped {
@@ -669,9 +842,19 @@ fn takes_drop(mixed: (bool, bool), well: Well, drag: &PanelDrag) -> bool {
 
 /// Paints the fill (the primary well) or the stroke with the paint `drag` carries.
 fn drop_paint(app: &mut VectorcraftApp, well: Well, drag: &PanelDrag) {
-    if let PanelDrag::Paint { params, .. } = drag {
+    let destination = app.session.active().map(|st| st.uid);
+    if let PanelDrag::Paint { paint, rows: Some(rows), .. } = drag
+        && !rows.unlinked_process_color
+        && destination.is_some_and(|uid| uid != rows.document)
+        && paint.color().is_some()
+        && !paint.is_registration()
+    {
+        app.status(tl!("A linked color swatch can only be applied in its own document."));
+        return;
+    }
+    if let Some(params) = drag.paint_drop_params(app.session.active().map(|st| (st.uid, st.reverts))) {
         let cmd = if well == Well::Primary { "paint.setFill" } else { "paint.setStroke" };
-        app.run(cmd, params.clone()).ok();
+        app.run(cmd, params).ok();
     }
 }
 
@@ -925,16 +1108,58 @@ pub(crate) fn option_link(label: impl Into<Label>) -> Link {
 /// The empty state of a panel with nothing to show: `icon` over the title and the message,
 /// centred in the panel.
 pub(crate) fn empty_state(ui: &mut Ui, icon: &'static str, title: &str, body: &str) {
-    Notice::new(Tone::Neutral, body.to_owned())
-        .layout(NoticeLayout::Centred)
-        .title(title.to_owned())
-        .icon(NoticeIcon::Custom(IconSpec::svg(IconId::new(icon))))
-        .show(ui);
+    notice_frame(ui, |ui| {
+        Notice::new(Tone::Neutral, body.to_owned())
+            .layout(NoticeLayout::Centred)
+            .title(title.to_owned())
+            .icon(NoticeIcon::Custom(IconSpec::svg(IconId::new(icon))))
+            .show(ui);
+    });
+}
+
+/// Shows a panel's centred notice inside the roomy pad, so that it keeps its distance from the tab strip, the panel's
+/// edges and the controls above it.
+pub(crate) fn notice_frame<R>(ui: &mut Ui, mut body: impl FnMut(&mut Ui) -> R) -> Option<R> {
+    let mut out = None;
+    Stack::new().fill_width().pad(Pad::Roomy).show(ui, |ui, _| out = Some(body(ui)));
+    out
+}
+
+/// The body of a popover holding a form: the regular pad around it and the stack gap between its rows.
+pub(crate) fn popover_body<R>(ui: &mut Ui, mut body: impl FnMut(&mut Ui) -> R) -> Option<R> {
+    let mut out = None;
+    Stack::new().pad(Pad::Regular).gap(Gap::Stack).show(ui, |ui, _| out = Some(body(ui)));
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The panel menus' states (the Color and Color Wheel menus) read whether the fill and stroke differ from the
+    /// proxies' cache: one walk of the selection for each revision, which the proxies read too.
+    #[test]
+    fn panel_menu_states_walk_the_mixed_paints_once_per_revision() {
+        let mut app = crate::VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
+        let ctx = crate::testing::ui_context();
+        app.adopt_context(&ctx);
+        app.run("file.new", json!({"width": 200, "height": 200})).unwrap();
+        for x in [10, 60, 110] {
+            app.run("shape.rectangle", json!({"x": x, "y": 10, "width": 40, "height": 40})).unwrap();
+        }
+        app.run("select.all", json!({})).unwrap();
+        let walks = || MIXED_PAINT_WALKS.get();
+        let start = walks();
+        let mut states = CommandStates::new();
+        panel_menu_states(&app, &mut states);
+        assert_eq!(walks(), start + 1, "the menus walk the selection once");
+        panel_menu_states(&app, &mut states);
+        assert_eq!(mixed_paints(&app, &ctx), (false, false));
+        assert_eq!(walks(), start + 1, "the same revision is not walked again, by the menus or the proxies");
+        app.run("paint.setFill", json!({"color": "#ff0000"})).unwrap();
+        panel_menu_states(&app, &mut states);
+        assert_eq!(walks(), start + 2, "an edit is walked again");
+    }
 
     #[test]
     fn proxy_events_run_their_commands() {
@@ -962,6 +1187,138 @@ mod tests {
         assert_eq!(fill.color().map(|c| c.to_hex()), Some("#ff0000".into()), "a drop on the stroke leaves the fill");
         drop_paint(&mut app, Well::Primary, &green);
         assert_eq!(current_paints(&app).0.color().map(|c| c.to_hex()), Some("#00ff00".into()));
+    }
+
+    /// A swatch row held across File › Revert and dropped on a Fill/Stroke well applies nothing to the restored
+    /// drawing; the same drop from the current contents still applies.
+    #[test]
+    fn a_proxy_drop_of_a_swatch_row_held_across_file_revert_applies_nothing() {
+        use crate::panel_drag::SwatchRows;
+
+        let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
+        app.services.read = Some(Box::new(|path| std::fs::read(path).map_err(|e| e.to_string())));
+        app.services.write = Some(Box::new(|path, bytes| std::fs::write(path, bytes).map_err(|e| e.to_string())));
+        let name = "Held Swatch";
+        app.run("file.new", json!({"width": 200, "height": 200})).unwrap();
+        app.run("shape.rectangle", json!({"x": 10, "y": 10, "width": 40, "height": 40})).unwrap();
+        app.run("swatch.new", json!({"name": name, "color": "#ff0000"})).unwrap();
+        let folder = vectorcraft_testkit::TempDir::new("proxy-swatch-drop-revert");
+        let path = folder.join("drawing.vectorcraft");
+        app.run("file.saveAs", json!({"path": path.to_string_lossy()})).unwrap();
+        let drag = |app: &VectorcraftApp| {
+            let st = app.session.active().unwrap();
+            let paint = st.doc.swatch(name).unwrap().paint.clone();
+            let rows = SwatchRows {
+                document: st.uid,
+                reverts: st.reverts,
+                grabbed: name.into(),
+                names: vec![name.into()],
+                groups: false,
+                unlinked_process_color: false,
+                held: Default::default(),
+            };
+            PanelDrag::Paint { paint, params: json!({"swatch": name}), rows: Some(rows), library: None }
+        };
+        app.run("swatch.edit", json!({"name": name, "color": "#00ff00"})).unwrap();
+        let held = drag(&app);
+        app.run("file.revert", json!({"confirmed": true})).unwrap();
+        app.run("select.all", json!({})).unwrap();
+        let before = current_paints(&app).0;
+        let undo = app.session.active().unwrap().history.undo.len();
+        drop_paint(&mut app, Well::Primary, &held);
+        assert_eq!(current_paints(&app).0, before, "the stale swatch row paints nothing");
+        assert_eq!(app.session.active().unwrap().history.undo.len(), undo, "the stale drop makes no edit");
+
+        let fresh = drag(&app);
+        drop_paint(&mut app, Well::Primary, &fresh);
+        assert_eq!(current_paints(&app).0, app.session.active().unwrap().doc.swatch(name).unwrap().paint, "a fresh drag applies");
+    }
+
+    #[test]
+    fn proxy_drops_keep_the_dragged_process_color_after_switching_documents() {
+        use crate::panel_drag::SwatchRows;
+
+        let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
+        let name = "Shared Swatch";
+        app.run("file.new", json!({"width": 200, "height": 200})).unwrap();
+        app.run("shape.rectangle", json!({"x": 10, "y": 10, "width": 40, "height": 40})).unwrap();
+        app.run("swatch.new", json!({"name": name, "color": "#ff0000"})).unwrap();
+        let source = app.session.active().unwrap();
+        let paint = source.doc.swatch(name).unwrap().paint.clone();
+        let rows = SwatchRows {
+            document: source.uid,
+            reverts: source.reverts,
+            grabbed: name.into(),
+            names: vec![name.into()],
+            groups: false,
+            unlinked_process_color: true,
+            held: Default::default(),
+        };
+        let drag = PanelDrag::Paint { paint: paint.clone(), params: json!({"swatch": name}), rows: Some(rows), library: None };
+        app.run("swatch.edit", json!({"name": name, "color": "#ff8800"})).unwrap();
+        drop_paint(&mut app, Well::Primary, &drag);
+        assert_eq!(current_paints(&app).0, app.session.active().unwrap().doc.swatch(name).unwrap().paint);
+
+        app.run("file.new", json!({"width": 200, "height": 200})).unwrap();
+        app.run("shape.rectangle", json!({"x": 10, "y": 10, "width": 40, "height": 40})).unwrap();
+        app.run("swatch.new", json!({"name": name, "color": "#0000ff"})).unwrap();
+        let destination = app.session.active().unwrap().doc.swatch(name).unwrap().paint.clone();
+        drop_paint(&mut app, Well::Primary, &drag);
+        drop_paint(&mut app, Well::Secondary, &drag);
+        assert_eq!(current_paints(&app), (paint.clone(), paint));
+        assert_eq!(app.session.active().unwrap().doc.swatch(name).unwrap().paint, destination);
+    }
+
+    #[test]
+    fn proxy_linked_swatches_stay_in_their_source_drawing() {
+        use crate::panel_drag::SwatchRows;
+
+        let name = "Shared Swatch";
+        for spot in [false, true] {
+            for (different_drawing, collision) in [(false, false), (true, false), (true, true)] {
+                let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
+                app.run("file.new", json!({"width": 200, "height": 200})).unwrap();
+                app.run("swatch.new", json!({"name": name, "color": "#ff0000", "global": true, "spot": spot})).unwrap();
+                let source = app.session.active().unwrap();
+                let paint = source.doc.swatch(name).unwrap().paint.clone();
+                let rows = SwatchRows {
+                    document: source.uid,
+                    reverts: source.reverts,
+                    grabbed: name.into(),
+                    names: vec![name.into()],
+                    groups: false,
+                    unlinked_process_color: false,
+                    held: Default::default(),
+                };
+                let drag = PanelDrag::Paint { paint, params: json!({"swatch": name}), rows: Some(rows), library: None };
+                if different_drawing {
+                    app.run("file.new", json!({"width": 200, "height": 200})).unwrap();
+                }
+                if collision {
+                    app.run("swatch.new", json!({"name": name, "color": "#0000ff", "global": true})).unwrap();
+                }
+                app.run("shape.rectangle", json!({"x": 10, "y": 10, "width": 40, "height": 40})).unwrap();
+                app.run("paint.setFill", json!({"color": "#00ff00"})).unwrap();
+                app.run("paint.setStroke", json!({"color": "#ffff00"})).unwrap();
+
+                let initial = current_paints(&app);
+                let target = app.session.active().unwrap();
+                let palette = target.doc.swatch(name).map(|swatch| swatch.paint.clone());
+                let initial_undo = target.history.undo.len();
+                drop_paint(&mut app, Well::Primary, &drag);
+                drop_paint(&mut app, Well::Secondary, &drag);
+                let target = app.session.active().unwrap();
+                assert_eq!(target.doc.swatch(name).map(|swatch| swatch.paint.clone()), palette);
+                if different_drawing {
+                    assert_eq!(current_paints(&app), initial, "spot={spot}, collision={collision}");
+                    assert_eq!(target.history.undo.len(), initial_undo);
+                    assert_eq!(app.ui.status, tl!("A linked color swatch can only be applied in its own document."));
+                } else {
+                    let linked = target.doc.tint_paint(name, 1.0).unwrap();
+                    assert_eq!(current_paints(&app), (linked.clone(), linked));
+                }
+            }
+        }
     }
 
     #[test]
@@ -994,11 +1351,17 @@ mod tests_color_wheel_box;
 #[cfg(test)]
 mod tests_color_wheel_contrast;
 #[cfg(test)]
+mod tests_color_wheel_contrast_lines;
+#[cfg(test)]
+mod tests_color_wheel_copy;
+#[cfg(test)]
 mod tests_color_wheel_document_colors;
 #[cfg(test)]
 mod tests_color_wheel_gamut;
 #[cfg(test)]
 mod tests_color_wheel_harmony;
+#[cfg(test)]
+mod tests_color_wheel_hex;
 #[cfg(test)]
 mod tests_color_wheel_opacity;
 #[cfg(test)]
@@ -1018,7 +1381,11 @@ mod tests_links;
 #[cfg(test)]
 mod tests_maskview;
 #[cfg(test)]
+mod tests_menu_names;
+#[cfg(test)]
 mod tests_panel_rows;
+#[cfg(test)]
+mod tests_panel_spacing;
 #[cfg(test)]
 mod tests_script_console;
 #[cfg(test)]
@@ -1033,3 +1400,26 @@ mod tests_style_libraries;
 mod tests_symbol_libraries;
 #[cfg(test)]
 mod tests_units;
+
+/// Open the panel below the particular field whose link fired. Multiple bars can show the same setting.
+pub(crate) fn linked_panel(
+    app: &mut VectorcraftApp,
+    ui: &mut Ui,
+    opener: &egui::Response,
+    activated: bool,
+    label: &'static str,
+    body: fn(&mut VectorcraftApp, &mut Ui),
+) {
+    if ui.is_sizing_pass() {
+        return;
+    }
+    let mut open = app.ui.option_panel == Some(opener.id);
+    if activated {
+        open = !open;
+        app.ui.option_panel = open.then_some(opener.id);
+    }
+    Popover::new(label, Bind::bound(&mut open)).opened_by(opener).show(ui, |ui, _| body(app, ui));
+    if !open && app.ui.option_panel == Some(opener.id) {
+        app.ui.option_panel = None;
+    }
+}

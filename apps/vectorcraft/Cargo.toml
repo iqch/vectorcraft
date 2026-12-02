@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 default = ["wgpu", "accessibility"]
-wgpu = ["eframe/wgpu", "dep:winsafe"]
+wgpu = ["eframe/wgpu"]
 accessibility = ["eframe/accesskit"]
 python = ["vectorcraft-ui-egui/python"]
 
@@ -23,6 +23,7 @@ vectorcraft-text = { workspace = true }
 # frame policy and placement store (so VectorCraft matches the rest on Linux, see #217), printing and
 # the update client.
 craft = { workspace = true, features = ["ui", "ui-app", "settings", "automation", "platform", "window", "dialogs", "print", "update"] }
+craft-nightly = { workspace = true }
 eframe = { workspace = true, features = ["clipboard", "default_fonts", "wayland", "x11"] }
 egui = { workspace = true }
 egui_extras = { workspace = true }
@@ -46,7 +47,7 @@ winreg = "0.55"
 # GPU that shows it: drawing on a GPU without a monitor reset the display driver. Safe wrappers over
 # Win32 (MIT); the `user` feature is User32.dll only. Only the wgpu renderer chooses an adapter.
 
-winsafe = { version = "0.0.29", default-features = false, features = ["user", "shell"], optional = true }
+winsafe = { version = "0.0.29", default-features = false, features = ["user", "shell"] }
 # Waits for Direct3D 12's adapter list before the window starts (src/gpu.rs, #4150). MIT OR
 # Apache-2.0, already in the build through eframe.
 pollster = "1"
@@ -70,7 +71,7 @@ vectorcraft-render = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-quartz-core", "NSApplication", "NSCursor", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSButton", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSPasteboard", "NSPopUpButton", "NSResponder", "NSSavePanel", "NSScreen", "NSTextField", "NSTextInputContext", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-quartz-core", "NSApplication", "NSCursor", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSButton", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSPasteboard", "NSPopUpButton", "NSResponder", "NSSavePanel", "NSScreen", "NSTextField", "NSView", "NSWindow"] }
 # Files opened from Finder and the Dock (src/open_documents.rs) and pasted bitmaps (src/clipboard.rs); both already come with winit.
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSGeometry", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSURL"] }
 block2 = "0.6"
@@ -130,5 +131,3 @@ winresource = "0.1"
 
 [dev-dependencies]
 tempfile = "3"
-# Bound socket buffers in real loopback transport deadline regressions.
-socket2 = { workspace = true }

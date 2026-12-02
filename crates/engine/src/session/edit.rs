@@ -2,7 +2,7 @@ use super::{
     Arc, Document, EngineError, Interaction, LastTransform, NamedStep, NodeKind, Result, Selection, Session, TOO_DEEP, Value, cmd, deselect_hidden,
     doc_sane, objects_in_range,
 };
-use crate::doc_state::objects_only;
+use crate::doc_state::{kept_from, objects_only};
 
 impl Session {
     /// Run `f` on a mutable copy of the active document. Outside an interaction this records one
@@ -14,6 +14,9 @@ impl Session {
     fn edit_unwatched<T>(&mut self, label: &str, f: impl FnOnce(&mut Document, &mut Selection) -> Result<T>) -> Result<T> {
         if self.script_running() {
             return Err(EngineError::Busy);
+        }
+        if self.plugin_calls_open() {
+            return Err(EngineError::PluginBusy);
         }
         // An edit made while typing (the Transform panel) is a step of its own: inside the typing
         // session, the next keystroke's preview would start again from before it (#1881).
@@ -153,6 +156,7 @@ impl Session {
                         st.active_layer = st.doc.default_layer();
                     }
                 }
+                st.leave_isolation_if_gone();
                 st.revision += 1;
                 if st.interaction.is_none() {
                     let selection = match st.history.undo.last() {
@@ -204,6 +208,29 @@ impl Session {
         Ok(v)
     }
 
+    /// Run `f`, an edit that applies or edits built-in effect `effect`. The undo step it records,
+    /// when named after the effect, keeps the effect's id ([`crate::HistoryEntry::effect`]), so a
+    /// frontend names it as the Effect menu names the effect. Run as an interaction's preview
+    /// itself, not as one command of a batch the preview runs, the step the interaction records
+    /// keeps it instead, while that preview is the last one. A later edit of an undo group keeps
+    /// none.
+    pub(crate) fn edit_effect<T>(&mut self, effect: &str, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let id = vectorcraft_render::effects::built_in_effect(effect).map(|(id, _)| id);
+        let previewed = self.previewing && self.depth == 1;
+        let outer = std::mem::replace(&mut self.doc_mut()?.effect_step, id);
+        let v = f(self);
+        if let Ok(st) = self.doc_mut() {
+            st.effect_step = outer;
+            if v.is_ok()
+                && previewed
+                && let Some(it) = &mut st.interaction
+            {
+                it.effect = id;
+            }
+        }
+        v
+    }
+
     /// Change only the selection (not an undo step).
     pub fn select(&mut self, f: impl FnOnce(&Document, &mut Selection)) -> Result<()> {
         self.revealing(|s| s.select_unwatched(f))
@@ -223,17 +250,19 @@ impl Session {
             st.selection.objects.iter().map(|id| vectorcraft_doc::pose::owner(&st.doc, *id).unwrap_or(*id)).filter(|id| seen.insert(*id)).collect();
         st.selection.anchors.retain(|id, _| vectorcraft_doc::pose::owner(&st.doc, *id).is_none());
         st.selection.segments.retain(|id, _| vectorcraft_doc::pose::owner(&st.doc, *id).is_none());
-        let added = objects_only(&st.selection) && st.selection.objects.starts_with(&before);
-        // Objects added to objects this checked in the same document, with Lock Guides as it was
-        // then and no art on a locked artboard to protect, are checked alone, by the rules `prune`
-        // and `deselect_hidden` apply to an object.
+        // Objects this checked in the same document, kept in their order, with Lock Guides as it
+        // was then and no art on a locked artboard to protect, need no check again: only the
+        // objects after them are checked, by the rules `prune` and `deselect_hidden` apply to an
+        // object.
         let settled = record.as_ref().is_some_and(|r| r.settled == Some(menu.guides_locked))
+            && objects_only(&st.selection)
             && st.selection.new_art.is_empty()
             && st.doc.new_art.get().is_empty()
             && !st.doc.artboards.iter().any(|a| a.locked);
-        if added && settled {
+        if settled {
             let doc = &st.doc;
-            let tail = st.selection.objects.split_off(before.len());
+            let (kept, _) = kept_from(&before, &st.selection.objects);
+            let tail = st.selection.objects.split_off(kept);
             st.selection.objects.extend(tail.into_iter().filter(|id| {
                 doc.node(*id).is_some_and(|n| !n.is_ruler_guide() && !(menu.guides_locked && matches!(n.kind, NodeKind::Path { guide: true, .. })))
             }));
@@ -508,6 +537,9 @@ impl Session {
         if self.script_running() {
             return Err(EngineError::Busy);
         }
+        if self.plugin_calls_open() {
+            return Err(EngineError::PluginBusy);
+        }
         // Typing in progress is kept first: a drag or a dialog's preview would otherwise start
         // from the snapshot taken before the typing, and drop it (#1881).
         if label != "Typing" && cmd::typing_in_progress(self) {
@@ -528,8 +560,11 @@ impl Session {
         }
         st.interaction = Some(Interaction {
             label: label.to_string(),
+            effect: None,
             doc: st.doc.clone(),
             selection: Arc::new(st.selection.clone()),
+            active_appearance_item: None,
+            revision: st.revision,
             preview: None,
             tool: false,
             paint,
@@ -557,6 +592,8 @@ impl Session {
         if self.script_running() {
             return Err(EngineError::Busy);
         }
+        self.restore_preview_appearance_item();
+        let before_item = self.active_appearance_item.clone();
         // While the active tool paints with the chosen fill or stroke (the Live Paint Bucket, the
         // Shape Builder), paint previews of that kind change only the colors it paints with, so each
         // preview starts from the colors the interaction began with; so does a preview with
@@ -572,7 +609,8 @@ impl Session {
             if !Arc::ptr_eq(&st.doc, &it.doc) || selection_changed {
                 st.revision += 1;
             }
-            st.doc = it.doc.clone();
+            let undone = std::mem::replace(&mut st.doc, it.doc.clone());
+            let isolation = it.isolation;
             // A batch, or a preview that changed the new-art paints (a pattern rename), started from
             // the paints the interaction began with.
             it.used_defaults_only |= cmd::asks_defaults_only(params);
@@ -587,12 +625,17 @@ impl Session {
             it.color_mode_paints = None;
             it.deferred_color_mode = None;
             it.plane_placed = false;
+            // The effect the preview below applies or edits marks the step, not an earlier one's.
+            it.effect = None;
             if selection_changed {
                 st.selection.clone_from(&it.selection);
             }
             // Guides locked and slices locked or hidden during the interaction stay deselected,
             // even when the preview fails.
             deselect_hidden(&menu, &st.doc, &mut st.selection);
+            // The previous preview's end of isolation mode, when it removed the isolated object, is
+            // undone with it.
+            st.restore_isolation(isolation, &undone);
             cmd::globaledit::follow_history(st);
             (paint, restore_paint)
         };
@@ -617,8 +660,11 @@ impl Session {
         }
         let params = self.noted(params);
         let batch_paint = (r.is_ok() && cmd == "command.batch").then(|| self.paint.clone());
+        let after_item = self.active_appearance_item.clone();
         let st = self.doc_mut()?;
         if let Some(it) = &mut st.interaction {
+            it.active_appearance_item =
+                (before_item != after_item).then_some(crate::interaction::PreviewAppearanceItem { before: before_item, after: after_item });
             it.used_defaults_only |= ran_defaults_only;
             // A failed preview leaves the document at the snapshot, so nothing is left to commit
             // (not even an earlier successful preview, which the reset above already undid).
@@ -736,8 +782,18 @@ impl Session {
         }
     }
 
+    fn restore_preview_appearance_item(&mut self) {
+        let changed = self.active_mut().and_then(|st| st.interaction.as_mut()).and_then(|it| it.active_appearance_item.take());
+        if let Some(changed) = changed
+            && self.active_appearance_item == changed.after
+        {
+            self.active_appearance_item = changed.before;
+        }
+    }
+
     pub fn cancel_interaction(&mut self) -> Result<()> {
         self.put_back_interaction();
+        self.restore_preview_appearance_item();
         self.clear_deferred_overlay_cache();
         self.decoded_images.empty();
         self.pending_paint = None;

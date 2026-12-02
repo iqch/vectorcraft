@@ -284,6 +284,12 @@ pub fn stroke_paint_bounds(geometric: vectorcraft_geom::Rect, width: f64) -> vec
 
 impl craft_nurbs::model::StrokeSource for StrokeLayer {
     fn stroke_style(&self) -> craft_nurbs::model::StrokeStyle {
-        craft_nurbs::model::StrokeStyle { paint: self.paint.clone(), width: self.width, cap: self.cap, join: self.join, miter_limit: self.miter_limit }
+        craft_nurbs::model::StrokeStyle {
+            paint: crate::nurbs_bridge::Bridge::to_nurbs(&self.paint),
+            width: self.width,
+            cap: self.cap,
+            join: self.join,
+            miter_limit: self.miter_limit,
+        }
     }
 }

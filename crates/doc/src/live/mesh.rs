@@ -4,6 +4,7 @@ use super::{
     Affine, Anchor, Arc, Color, CubicBez, Deserialize, Node, ParamCurve, PathData, Point, Rect, Serialize, Shape, SubPath, Vec2, fifty, lerp_color,
     one,
 };
+use crate::nurbs_bridge::Bridge;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MeshPoint {
@@ -24,7 +25,13 @@ pub struct GradientMesh {
     pub points: Vec<MeshPoint>,
 }
 
-pub use craft_nurbs::MeshQuad;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeshQuad {
+    pub pts: [Point; 4],
+    pub color: Color,
+    pub opacity: f32,
+    pub corners: [(Color, f32); 4],
+}
 
 /// One flat-coloured piece of a mesh ([`GradientMesh::pieces`]): a closed outline through
 /// tessellation points, its colour and opacity.
@@ -1049,8 +1056,19 @@ impl GradientMesh {
     /// change), with handles from its partial derivatives. `color(row, col, point)` gives each
     /// point its colour and opacity.
     pub fn from_grid(us: &[f64], vs: &[f64], s: &dyn Fn(f64, f64) -> Point, color: &dyn Fn(usize, usize, Point) -> (Color, f32)) -> Self {
-        let grid = craft_nurbs::raster::GradientGrid::from_grid(us, vs, s, color);
-        Self { rows: grid.rows, cols: grid.cols, points: grid.points.into_iter().map(|p| MeshPoint { p: p.p, color: p.color, opacity: p.opacity, handles: p.handles }).collect() }
+        let grid = craft_nurbs::raster::GradientGrid::from_grid(us, vs, s, &|r, c, p| {
+            let (color, alpha) = color(r, c, p);
+            (color.to_nurbs(), alpha)
+        });
+        Self {
+            rows: grid.rows,
+            cols: grid.cols,
+            points: grid
+                .points
+                .into_iter()
+                .map(|p| MeshPoint { p: p.p, color: Color::from_nurbs(&p.color), opacity: p.opacity, handles: p.handles })
+                .collect(),
+        }
     }
 
     /// Create Gradient Mesh for a path: the outline split at its corners, coloured per `appearance`.

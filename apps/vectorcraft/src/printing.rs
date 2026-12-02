@@ -28,6 +28,9 @@ impl PrintService for SystemPrint {
     fn setup(&mut self, printer: Option<&str>) -> Result<(), String> {
         system::setup(printer)
     }
+    fn scripts_may_print(&self) -> bool {
+        true
+    }
 }
 
 /// The status after the job `title` went to `printer` (the default one without a name), with the
@@ -42,7 +45,7 @@ fn sent(title: &str, printer: Option<&str>, note: &str) -> String {
 mod system {
     use super::{Command, PrintJob, Printer};
     pub fn printers() -> Vec<Printer> {
-        craft::print::printers().into_iter().map(Printer::from).collect()
+        craft::print::printer_queues().into_iter().map(Printer::from).collect()
     }
     pub fn print(job: &PrintJob) -> Result<String, String> {
         if job.direct_pdf {

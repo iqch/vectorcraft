@@ -7,6 +7,18 @@ use vectorcraft_doc::text::TypeAntiAlias;
 use vectorcraft_doc::{CharStyle, NodeId, NodeKind};
 use vectorcraft_engine::Session;
 
+/// The different values in `items`, in the order they first appear: `[v]` when every item is `v`,
+/// and empty when there are no items.
+fn distinct<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut out = Vec::new();
+    for item in items {
+        if !out.contains(&item) {
+            out.push(item);
+        }
+    }
+    out
+}
+
 /// `value` is `want` (the panel's fields are single precision).
 fn near(value: Option<f32>, want: f64) -> bool {
     value.is_some_and(|v| (f64::from(v) - want).abs() < 1e-6)
@@ -230,6 +242,92 @@ fn leading_follows_the_paragraphs_the_type_tool_selection_covers() {
         assert_eq!(shown.is_some(), want.is_some(), "{start}..{end}: {shown:?}");
         assert!(shown.zip(want).is_none_or(|(l, w)| (l - w).abs() < 1e-9), "{start}..{end}: {shown:?}");
     }
+}
+
+/// Selected area type of two equal lines with Dynamic Text (Block) on and a Line Gap of 7 pt.
+fn block_app() -> (VectorcraftApp, NodeId) {
+    let mut app = VectorcraftApp::new(Session::new(), Default::default());
+    app.run("file.new", json!({"width": 600, "height": 400})).unwrap();
+    let id =
+        app.run("text.create", json!({"x": 20, "y": 20, "size": 12, "area": {"width": 300, "height": 2000}, "text": "Hello\nHello"})).unwrap()["id"]
+            .as_u64()
+            .unwrap();
+    app.run("select.set", json!({"ids": [id]})).unwrap();
+    app.run("type.dynamicText", json!({"on": true, "lineGap": 7})).unwrap();
+    let leading = shared_leading(&app).expect("both lines share a leading");
+    assert!((leading - block_text(&app, NodeId(id)).runs[0].style.size - 7.0).abs() < 1e-9);
+    (app, NodeId(id))
+}
+
+fn block_text(app: &VectorcraftApp, id: NodeId) -> vectorcraft_doc::TextObject {
+    match &app.session.active().unwrap().doc.node(id).unwrap().kind {
+        NodeKind::Text(t) => (**t).clone(),
+        _ => panic!("text"),
+    }
+}
+
+fn pick_leading(panel: &mut crate::tests::panel_harness::Panel, entry: &str) {
+    panel.focus("Leading");
+    panel.key(egui::Key::ArrowDown, egui::Modifiers::ALT);
+    panel.click_role(entry, craft::ui::contract::Role::LIST_BOX_OPTION);
+}
+
+/// Area type with Dynamic Text (Block) on: a leading typed into the Leading field moves the
+/// frame's Line Gap, so the field then shows the leading typed and the lines are spaced by it.
+#[test]
+fn leading_typed_with_block_on_moves_the_line_gap() {
+    use crate::tests::panel_harness::Panel;
+    let (app, id) = block_app();
+    let size = block_text(&app, id).runs[0].style.size;
+    let mut panel = Panel::new(app, show);
+    panel.type_into("Leading", "200");
+    let app = panel.app();
+    let t = block_text(&app, id);
+    assert!((t.area.line_gap - (200.0 - size)).abs() < 1e-6, "line gap {} for size {size}", t.area.line_gap);
+    assert!(shared_leading(&app).is_some_and(|l| (l - 200.0).abs() < 1e-6), "the field shows {:?}", shared_leading(&app));
+    let lay = vectorcraft_text::layout(vectorcraft_text::FontDb::global(), &t);
+    assert!((lay.lines[1].baseline - lay.lines[0].baseline - 200.0).abs() < 1e-6, "the lines are 200 pt apart");
+}
+
+/// The Properties panel's Leading field does the same on Block text.
+#[test]
+fn leading_typed_in_properties_with_block_on_moves_the_line_gap() {
+    use crate::tests::panel_harness::Panel;
+    let (app, id) = block_app();
+    let size = block_text(&app, id).runs[0].style.size;
+    let mut panel = Panel::new(app, super::super::properties::show);
+    panel.type_into("Leading", "150");
+    let t = block_text(&panel.app(), id);
+    assert!((t.area.line_gap - (150.0 - size)).abs() < 1e-6, "line gap {} for size {size}", t.area.line_gap);
+}
+
+/// A pick from the Leading field's list on Block text: a preset, then Auto, each moves the Line Gap.
+#[test]
+fn leading_picked_from_the_list_with_block_on_moves_the_line_gap() {
+    use crate::tests::panel_harness::Panel;
+    let (app, id) = block_app();
+    let size = block_text(&app, id).runs[0].style.size;
+    let preset = vectorcraft_doc::Unit::Points.format(72.0);
+    let mut panel = Panel::new(app, show);
+    pick_leading(&mut panel, &preset);
+    let gap = block_text(&panel.app(), id).area.line_gap;
+    assert!((gap - (72.0 - size)).abs() < 1e-6, "{preset}: line gap {gap} for size {size}");
+    pick_leading(&mut panel, tl!("Auto"));
+    let gap = block_text(&panel.app(), id).area.line_gap;
+    assert!(gap > 0.0 && gap < size * 0.5, "Auto: line gap {gap} for size {size}");
+}
+
+/// Reset Panel resets the leading to Auto and leaves Block's Line Gap, which belongs to the frame.
+#[test]
+fn reset_panel_with_block_on_keeps_the_line_gap() {
+    let (mut app, id) = block_app();
+    app.run("text.setFormat", json!({"baselineShift": 3})).unwrap();
+    let reset = CommandRef::with_params("ui.character.reset", json!({}));
+    assert!(listed(&app).contains(&reset), "the panel menu lists Reset Panel");
+    fire(&mut app, &reset);
+    let t = block_text(&app, id);
+    assert_eq!(t.area.line_gap, 7.0);
+    assert_eq!(t.runs[0].style.baseline_shift, 0.0, "the reset ran");
 }
 
 #[test]
@@ -758,14 +856,16 @@ fn underline_command_underlines_a_mixed_selection() {
     let id = app.run("text.create", json!({"x": 20, "y": 50, "text": "AB", "size": 12})).unwrap()["id"].as_u64().unwrap();
     app.run("text.setRangeStyle", json!({"id": id, "start": 0, "end": 1, "underline": true})).unwrap();
     app.run("select.set", json!({"ids": [id]})).unwrap();
+    // The underlined characters, in order.
     let underlined = |app: &VectorcraftApp| match &app.session.active().unwrap().doc.node(NodeId(id)).unwrap().kind {
-        NodeKind::Text(t) => t.runs.iter().map(|r| r.style.underline).collect::<Vec<_>>(),
+        NodeKind::Text(t) => t.runs.iter().filter(|r| r.style.underline).map(|r| r.text.as_str()).collect::<String>(),
         _ => panic!("text"),
     };
+    assert_eq!(underlined(&app), "A");
     assert_eq!(super::toggle_underline(&mut app), Ok(json!(true)));
-    assert!(underlined(&app).iter().all(|u| *u), "{:?}", underlined(&app));
+    assert_eq!(underlined(&app), "AB");
     assert_eq!(super::toggle_underline(&mut app), Ok(json!(false)));
-    assert!(underlined(&app).iter().all(|u| !*u), "{:?}", underlined(&app));
+    assert_eq!(underlined(&app), "");
 }
 
 /// At a caret in text the Type tool edits, with no characters selected, the Character
@@ -816,15 +916,15 @@ fn kashidas_menu_item_handles_default_and_mixed_ranges() {
     assert!(!state(&app, &row).1);
     fire(&mut app, &row);
     assert!(state(&app, &row).1);
-    let kashidas = |app: &VectorcraftApp| story_frame(app, id).runs.iter().map(|r| r.style.kashidas).collect::<Vec<_>>();
-    assert!(kashidas(&app).iter().all(|v| *v));
+    let kashidas = |app: &VectorcraftApp| distinct(story_frame(app, id).runs.iter().map(|r| r.style.kashidas));
+    assert_eq!(kashidas(&app), [true]);
     app.select_tool("type");
     app.session.apply_actions(vec![vectorcraft_tools::Action::Notify("text.editNew".into())]).unwrap();
     app.session.set_tool_option("select", &json!({"start": 1, "end": 1}));
     assert!(!state(&app, &row).0, "disabled at an empty caret");
     // The result is not the point: a disabled row must leave the text as it was.
     let _ = run(&mut app, &row.id, &row.params);
-    assert!(kashidas(&app).iter().all(|v| *v), "an empty caret leaves all characters unchanged");
+    assert_eq!(kashidas(&app), [true], "an empty caret leaves all characters unchanged");
 }
 
 /// Reset Panel sets every character attribute the panel shows, except the font family, style
@@ -1026,7 +1126,7 @@ fn select_all_in_threaded_text_formats_and_copies_the_whole_story() {
     crate::panels::paragraph::run_on_paragraphs(&mut app, "text.setFormat", json!({"spaceBefore": 4})).unwrap();
     for id in [a, b] {
         let t = frame(&app, id);
-        assert!(t.runs.iter().all(|r| (r.style.size - 9.0).abs() < 1e-9), "every character of frame {id} is 9 pt");
+        assert_eq!(distinct(t.runs.iter().map(|r| r.style.size)), [9.0], "every character of frame {id} is 9 pt");
         assert!((t.para_at(0).space_before - 4.0).abs() < 1e-9, "frame {id}'s paragraphs take the space");
     }
     assert!(intercept_text_command(&mut app, "edit.copy").is_some());
@@ -1088,9 +1188,9 @@ fn story_changes_follow_the_edited_frames_thread_after_the_first_saved_frame_lea
 
     assert_eq!(text_story(&app), Some(vec![NodeId(b), NodeId(c)]));
     format(&mut app, json!({"size": 9}));
-    assert!(story_sizes(&app, a).iter().all(|s| (*s - 12.0).abs() < 1e-9), "the frame that left keeps its size");
+    assert_eq!(distinct(story_sizes(&app, a)), [12.0], "the frame that left keeps its size");
     for id in [b, c] {
-        assert!(story_sizes(&app, id).iter().all(|s| (*s - 9.0).abs() < 1e-9), "frame {id} takes the size");
+        assert_eq!(distinct(story_sizes(&app, id)), [9.0], "frame {id} takes the size");
     }
 }
 
@@ -1176,26 +1276,28 @@ fn selection_tool_changes_reach_every_frame_of_the_story() {
     style(&mut app, json!({"size": 9}));
     assert_eq!(undo_steps(&app), steps + 1, "one undo step");
     for id in frames {
-        assert!(story_sizes(&app, id).iter().all(|s| (*s - 9.0).abs() < 1e-9), "frame {id} takes the size");
+        assert_eq!(distinct(story_sizes(&app, id)), [9.0], "frame {id} takes the size");
     }
-    assert!(story_sizes(&app, other).iter().all(|s| (*s - 12.0).abs() < 1e-9), "other type keeps its size");
+    assert_eq!(distinct(story_sizes(&app, other)), [12.0], "other type keeps its size");
     app.run("edit.undo", json!({})).unwrap();
     for id in frames {
-        assert!(story_sizes(&app, id).iter().all(|s| (*s - 12.0).abs() < 1e-9), "undo gives frame {id} its size back");
+        assert_eq!(distinct(story_sizes(&app, id)), [12.0], "undo gives frame {id} its size back");
     }
 
     format(&mut app, json!({"underline": true}));
+    let underline = |app: &VectorcraftApp, id: u64| distinct(story_frame(app, id).runs.iter().map(|r| r.style.underline));
     for id in frames {
-        assert!(story_frame(&app, id).runs.iter().all(|r| r.style.underline), "frame {id} is underlined");
+        assert_eq!(underline(&app, id), [true], "frame {id} is underlined");
     }
-    assert!(story_frame(&app, other).runs.iter().all(|r| !r.style.underline));
+    assert_eq!(underline(&app, other), [false]);
 
     // Tate-chu-yoko Settings and Warichu Settings set their values through `run_format`.
     run_format(&mut app, json!({"tcyUpDown": 2})).unwrap();
+    let up_down = |app: &VectorcraftApp, id: u64| distinct(story_frame(app, id).runs.iter().map(|r| r.style.tcy_up_down));
     for id in frames {
-        assert!(story_frame(&app, id).runs.iter().all(|r| (r.style.tcy_up_down - 2.0).abs() < 1e-9), "frame {id} takes Up/Down");
+        assert_eq!(up_down(&app, id), [2.0], "frame {id} takes Up/Down");
     }
-    assert!(story_frame(&app, other).runs.iter().all(|r| r.style.tcy_up_down.abs() < 1e-9));
+    assert_eq!(up_down(&app, other), [0.0]);
 }
 
 /// The fields show a value only when every frame of the selected story has it: a hidden frame that

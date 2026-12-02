@@ -1,12 +1,13 @@
 use super::*;
+use crate::NodeId;
 use vectorcraft_color::{Color, Paint};
-use vectorcraft_geom::{Point, Shape, kurbo::Circle};
+use vectorcraft_geom::{Affine, Point, Shape, kurbo::Circle};
 
 fn circle(x: f64, y: f64, r: f64) -> PathData {
     PathData::from_bezpath(&Circle::new((x, y), r).to_path(0.01))
 }
 fn input(x: f64, r: f64, color: Color, weight: f64) -> Input {
-    Input::new(&circle(x, 0.0, r), Paint::solid(color), 1.0, weight, 0.01).unwrap()
+    Input::new(&circle(x, 0.0, r).to_nurbs(), Paint::solid(color).to_nurbs(), 1.0, weight, 0.01).unwrap()
 }
 #[test]
 fn pixar_kernel_calibrates_boundary_and_blends_without_negative_color() {

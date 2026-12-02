@@ -49,6 +49,7 @@ pub enum ViewMove {
 #[derive(Clone, Debug)]
 pub struct RearrangePlacement {
     pub doc: u64,
+    pub reverts: u64,
     pub tool: String,
     pub params: Value,
     pub ids: Vec<u32>,
@@ -58,6 +59,8 @@ pub struct RearrangePlacement {
 /// Per-document view (camera).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct View {
+    #[serde(skip, default = "next_view_id")]
+    pub(crate) runtime_id: u64,
     /// The zoom (1.0 = 100%): points of the screen per document point, counted before
     /// Preferences › User Interface › UI Scaling, which scales the interface and not the art.
     /// [`Self::canvas`] gives the zoom in the interface's points.
@@ -106,6 +109,7 @@ pub struct View {
 impl Default for View {
     fn default() -> Self {
         Self {
+            runtime_id: next_view_id(),
             zoom: 1.0,
             center: Point::new(306.0, 396.0),
             fitted: false,
@@ -122,7 +126,16 @@ impl Default for View {
     }
 }
 
+fn next_view_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl View {
+    pub(crate) fn copy_for_window(&self) -> Self {
+        Self { runtime_id: next_view_id(), ..*self }
+    }
+
     /// The view a document opens at: the one it was saved with, else fitted on first display, on
     /// the artboard the opened file names as its active one ([`vectorcraft_doc::Document::opened_artboard`]),
     /// else the first.
@@ -215,6 +228,11 @@ pub fn zoom_baseline(print: Option<f64>) -> f64 {
 /// commands and the canvas step through.
 fn zoom_stops(print: Option<f64>) -> ZoomScheme {
     ZoomScheme::ILLUSTRATOR.with_hundred(zoom_baseline(print))
+}
+
+/// The zoom stops in the percent the status bar shows, lowest first.
+pub fn zoom_stop_percents() -> impl DoubleEndedIterator<Item = f64> {
+    zoom_stops(None).rungs.iter().map(|rung| rung * 100.0)
 }
 
 /// The zoom `z` as the status bar shows it, in percent of [`zoom_baseline`].
@@ -473,6 +491,15 @@ pub struct ContextSpelling {
     pub suggestions: Vec<String>,
 }
 
+/// The main window as saved in the UI preferences through 0.24.1. Positions are desktop pixels.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct LegacyWindow {
+    pub pos: Option<[i32; 2]>,
+    pub size: [f32; 2],
+    #[serde(default)]
+    pub maximized: bool,
+}
+
 /// Two states are equal when they save the same: the settings store writes only a changed saved form,
 /// and the panels' session state is no change to save.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -483,6 +510,9 @@ pub struct UiState {
     /// it is never written back.
     #[serde(rename = "language", skip_serializing)]
     pub legacy_language: Option<String>,
+    /// Used until the shared window store has recorded the main window.
+    #[serde(rename = "window", skip_serializing)]
+    pub legacy_window: Option<LegacyWindow>,
     pub brightness: Brightness,
     /// The panel arrangement: docks, floating windows, closed panels and where each goes back. One
     /// `Arc` the dock area keeps across frames; writers change it through `Arc::make_mut`.
@@ -708,6 +738,11 @@ pub struct UiState {
     /// Not saved.
     #[serde(skip)]
     pub status_notes: Option<(String, Vec<String>)>,
+    /// What the startup scripts' round under way left out ([`crate::script_runs`]): the runs that
+    /// could not start and the notes on the Startup Scripts folder, shown again when its last run
+    /// ends. Not saved.
+    #[serde(skip)]
+    pub startup_notes: Vec<String>,
     /// The status text a plug-in wrote, with the app's words before and after it: while the status
     /// is these three together, the status bar translates the app's words and shows the plug-in's
     /// as they are ([`crate::plugin_runs::show_notice`]). Not saved.
@@ -899,8 +934,9 @@ pub struct UiState {
     #[serde(skip)]
     pub(crate) new_swatch: Option<crate::dialogs::new_swatch::Open>,
     /// Color Wheel panel: the wheel or the box, the box's channel, the slider rows, the
-    /// out-of-gamut shading, Show Opacity, Show Contrast, Contrast For and Contrast Background, and
-    /// the color vision row (`ui.colorWheel`, [`crate::panels::color_wheel::deserialize_settings`]).
+    /// out-of-gamut shading, Show Opacity, Show Hex Field, Show Contrast, Contrast For and Contrast
+    /// Background, and the color vision row (`ui.colorWheel`,
+    /// [`crate::panels::color_wheel::deserialize_settings`]).
     #[serde(default, deserialize_with = "crate::panels::color_wheel::deserialize_settings")]
     pub color_wheel: crate::panels::color_wheel::Settings,
     /// Swatches panel: Show Recent Colors in its panel menu, which draws the panel's Recent Colors
@@ -1063,6 +1099,9 @@ pub struct UiState {
     /// The open Fill/Stroke chip popover of the Control bar or the Properties panel. Not saved.
     #[serde(skip)]
     pub paint_popover: Option<crate::panels::PaintPopover>,
+    /// The individual Stroke or Opacity field whose linked panel is open.
+    #[serde(skip)]
+    pub option_panel: Option<egui::Id>,
     /// The Image Trace panel's shown settings and preset picker. Not saved.
     #[serde(skip)]
     pub(crate) image_trace_panel: crate::panels::image_trace::ImageTraceUi,
@@ -1243,6 +1282,15 @@ pub struct CustomToolbar {
     /// Older files: the groups torn off it. Read by the conversion, never written.
     #[serde(default, skip_serializing)]
     pub floating: Vec<FloatingFlyout>,
+    /// Its command buttons, after its tools: Command Palette result ids (a command's id, or
+    /// `plugin:`, `effect:` or `panel:` and an id). A command that is gone, such as an uninstalled
+    /// plug-in's, is kept and shows as unavailable until it comes back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    /// The labels given to its command buttons with Rename Button…, keyed by the command's id. A
+    /// button without one shows its command's label.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub labels: std::collections::BTreeMap<String, String>,
 }
 
 /// A category of an edited toolbar: its name (one of the Basic toolbar's; none in the Advanced
@@ -1416,6 +1464,7 @@ impl Default for UiState {
     fn default() -> Self {
         Self {
             legacy_language: None,
+            legacy_window: None,
             brightness: Brightness::MediumDark,
             dock_workspace: std::sync::Arc::new(crate::panel_docking::default_workspace(&[])),
             tools_last_used: Default::default(),
@@ -1483,6 +1532,7 @@ impl Default for UiState {
             replace_font_warning: None,
             last_find: None,
             status_notes: None,
+            startup_notes: Vec::new(),
             status_kept: None,
             palette_open: false,
             palette_query: String::new(),
@@ -1584,6 +1634,7 @@ impl Default for UiState {
             transform_panel: Default::default(),
             hidden_parts: BTreeSet::new(),
             paint_popover: None,
+            option_panel: None,
             image_trace_panel: Default::default(),
             asset_export_panel: Default::default(),
             pattern_options_panel: Default::default(),

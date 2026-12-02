@@ -56,6 +56,56 @@ fn assets(app: &mut VectorcraftApp) -> Vec<Value> {
     app.run("assets.list", json!({})).unwrap()["assets"].as_array().unwrap().clone()
 }
 
+/// Draws a row carrying the selected artwork's payload above the Asset Export panel.
+fn art_and_assets(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
+    use craft::ui::contract::{ListDrag, ShowCollection as _};
+    use craft::ui::list::{List, ListRow};
+
+    let st = app.session.active().unwrap();
+    let payload = crate::panel_drag::PanelDrag::Art { document: st.uid, reverts: st.reverts, ids: st.selection.objects.clone() };
+    ui.allocate_ui(egui::vec2(ui.available_width(), 80.0), |ui| {
+        let keys = craft::behavior::keyed(&[0_usize], |key: &usize| *key);
+        List::<usize>::new("Artwork")
+            .drag_payload(move |_: &ListDrag<usize>| Some(payload.clone()))
+            .show_items(ui, &keys, &mut |_, _| ListRow::new("Dragged artwork"));
+    });
+    super::asset_export::show(app, ui);
+}
+
+#[test]
+fn asset_export_accepts_artwork_only_from_its_document() {
+    let mut app = VectorcraftApp::new(Session::new(), Services::default());
+    let mut rectangle = |x| {
+        app.run("file.new", json!({"width": 200, "height": 100})).unwrap();
+        app.run("shape.rectangle", json!({"x": x, "y": 10, "width": 30, "height": 20})).unwrap()["id"].as_u64().unwrap()
+    };
+    let first = rectangle(10);
+    let second = rectangle(70);
+    assert_eq!(first, second, "the two documents have different artwork with the same local ID");
+    assert!(app.session.set_active(0));
+    let source = app.session.active().unwrap().uid;
+
+    let mut p = Panel::new(app, art_and_assets);
+    let from = p.rect("Dragged artwork").center();
+    let to = p.rect("No assets").center();
+    p.drag_hold_role("Dragged artwork", craft::ui::contract::Role::LIST_ITEM, to - from);
+    let drag = craft::ui::runtime::drag::active::<crate::panel_drag::PanelDrag>(p.ctx());
+    assert!(matches!(drag.as_deref(), Some(crate::panel_drag::PanelDrag::Art { document, .. }) if *document == source));
+    assert!(craft::ui::runtime::drag::mark(p.ctx()).is_some(), "Asset Export accepts the artwork before switching documents");
+    assert!(p.app().session.set_active(1));
+    p.frame();
+    let drag = craft::ui::runtime::drag::active::<crate::panel_drag::PanelDrag>(p.ctx());
+    assert!(matches!(drag.as_deref(), Some(crate::panel_drag::PanelDrag::Art { document, .. }) if *document == source));
+    assert!(craft::ui::runtime::drag::mark(p.ctx()).is_none(), "Asset Export withdraws the drop indicator when the artwork is foreign");
+    p.release();
+    assert!(assets(&mut p.app()).is_empty(), "the foreign drag must never collect the active document's same-ID artwork");
+
+    p.drag("Dragged artwork", "No assets", egui::Modifiers::NONE);
+    let list = assets(&mut p.app());
+    assert_eq!(list.len(), 1, "dropping artwork from the active document still collects it");
+    assert_eq!(list[0]["nodes"], json!([second]));
+}
+
 /// The document's export settings, which the panel and Export for Screens share.
 fn settings(p: &Panel) -> Value {
     run(p, "document.exportSettings", json!({}))["settings"].clone()
@@ -964,6 +1014,42 @@ fn the_scale_row_fits_the_panel_width() {
             assert!(rect.left() >= -0.5 && rect.right() <= width + 0.5, "{name} at {rect:?} is outside a {width} pt panel");
         }
     }
+}
+
+/// In a short panel with many format rows, the Export Settings heading and the first row stay inside the panel, and
+/// the settings scroll above Export and the footer bar.
+#[test]
+fn the_settings_scroll_inside_a_short_panel() {
+    use craft::ui::contract::Role;
+    let (mut app, _, [a, _]) = app(true);
+    app.run("assets.add", json!({"ids": [a]})).unwrap();
+    let mut p = panel(app);
+    p.room(egui::vec2(300.0, 1600.0));
+    p.frame();
+    for _ in 0..7 {
+        p.click("+ Add Scale");
+    }
+    assert_eq!(settings(&p)["formats"].as_array().unwrap().len(), 8);
+    p.room(egui::vec2(300.0, 280.0));
+    p.frame();
+    p.frame();
+    let heading = p.painted("Export Settings");
+    assert!(!heading.is_empty(), "the Export Settings heading is painted");
+    for rect in heading {
+        assert!(rect.top() >= -0.5 && rect.bottom() <= 280.5, "the Export Settings heading at {rect:?} is outside a 280 pt panel");
+    }
+    let scale = p.rect_role("Scale", Role::COMBO_BOX);
+    assert!(p.in_view("Scale") && scale.top() >= -0.5, "the first format row at {scale:?} is outside the panel");
+    let export = p.rect("Export");
+    assert!(export.top() >= -0.5 && export.bottom() <= 280.5, "Export at {export:?} is outside a 280 pt panel");
+    // The wheel over the settings brings the last row's Add Scale into view, and Export stays where it was.
+    for _ in 0..20 {
+        p.scroll_at(scale.center(), -120.0);
+        p.frame();
+    }
+    let add = p.rect("+ Add Scale");
+    assert!(p.in_view("+ Add Scale") && add.bottom() <= 280.5, "Add Scale at {add:?} is not reachable");
+    assert_eq!(p.rect("Export"), export, "Export moved while the settings scrolled");
 }
 
 /// The menu adds the selected artwork as one asset or one per object (an object that is an asset already keeps its

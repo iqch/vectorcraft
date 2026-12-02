@@ -2,7 +2,7 @@
 xtask = "run --package xtask --"
 
 [build]
-jobs = 6
+jobs = 2
 # WebAssembly SIMD for the web build: without it vello_cpu's SIMD layer (fearless_simd) runs its
 # scalar fallback on wasm32 and the canvas renders about 2.4x slower (#2786). The web build then
 # needs Chrome/Edge 91+, Firefox 89+ or Safari 16.4+. A RUSTFLAGS environment variable replaces

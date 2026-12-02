@@ -246,7 +246,7 @@ mod tests {
         s.execute("nurbs.paste.update", &json!({"id":base.0,"name":name,"l_range":[10.0,30.0]})).unwrap();
     }
     #[test]
-    fn nurbs_paste_respects_member_transforms_and_rejects_periodic_child() {
+    fn nurbs_paste_respects_member_transforms_and_keeps_periodic_child_native() {
         let (mut s, group, base, _, children) = setup(false);
         // The children are shifted together in document space by their live transform.
         s.edit("Test transform", |doc, _| {
@@ -265,11 +265,27 @@ mod tests {
         let curve: NurbsPath = serde_json::from_value(info["curve"].clone()).unwrap();
         assert!(curve.evaluate_composed(0.3).unwrap().distance(Point::new(30.0, 10.0)) < 1e-6);
         assert_eq!(info["transform"], json!([2.0, 0.0, 0.0, 2.0, 12.0, 24.0]));
-        let (mut s, group, _, _, children) = setup(false);
+        let (mut s, group, base, _, children) = setup(false);
         s.execute("nurbs.periodic", &json!({"id":children[0].0,"periodic":true})).unwrap();
         let original = s.doc().unwrap().doc.node(group).unwrap().clone();
-        assert!(s.execute("nurbs.paste", &json!({"id":group.0})).is_err());
+        let periodic = source(s.doc().unwrap().doc.node(children[0]).unwrap()).unwrap().0.clone();
+        // Closed children are native pasted contours, not rejected open replacement intervals.
+        s.execute("nurbs.paste", &json!({"id":group.0})).unwrap();
+        let info = s.execute("nurbs.get", &json!({"id":base.0})).unwrap();
+        let curve: NurbsPath = serde_json::from_value(info["curve"].clone()).unwrap();
+        assert!(curve.has_closed_pastes());
+        assert_eq!(curve.pastes()[0].curve, periodic);
+        assert_eq!(info["pasted"][0]["closed"], json!(true));
+        assert!(children.iter().all(|id| s.doc().unwrap().doc.node(*id).is_none()));
+        assert!(matches!(&s.doc().unwrap().doc.node(base).unwrap().kind,
+            NodeKind::Path { rule: vectorcraft_geom::FillRule::EvenOdd, .. }));
+        let saved = vectorcraft_format::save_file(&s.doc().unwrap().doc);
+        let reopened = vectorcraft_format::load(&saved).unwrap();
+        assert_eq!(source(reopened.node(base).unwrap()).unwrap().0, &curve);
+        s.execute("edit.undo", &json!({})).unwrap();
         assert_eq!(s.doc().unwrap().doc.node(group).unwrap(), &original);
+        s.execute("edit.redo", &json!({})).unwrap();
+        assert_eq!(s.execute("nurbs.get", &json!({"id":base.0})).unwrap()["curve"], info["curve"]);
     }
     #[test]
     fn nurbs_pasted_names_inherit_and_disambiguate_original_labels() {

@@ -54,7 +54,9 @@ pub(crate) const SECTIONS: [&str; 7] = ["General", "Marks and Bleed", "Output", 
 static DEFAULTS: LazyLock<Value> = LazyLock::new(|| serde_json::to_value(PrintSettings::default()).unwrap_or_default());
 
 /// The rows of every section: the keys `form::fields_of` and `form::json_of` map by.
-static KEYS: LazyLock<Vec<Param>> = LazyLock::new(|| sections(&Lists::default()).into_iter().flat_map(|s| s.params).collect());
+static KEYS: LazyLock<Vec<Param>> = LazyLock::new(|| {
+    sections(&Lists::default(), LengthUnits::new(UnitKind::Points, UnitKind::Points, 72.0)).into_iter().flat_map(|s| s.params).collect()
+});
 
 /// Set when the Print Tiling tool placed the pages (`tileOrigin`): the placement is ignored.
 const PLACED: &str = "tileOrigin.placed";
@@ -100,6 +102,7 @@ pub(crate) struct PrintDialogs {
 struct Open {
     id: DialogId,
     mode: PrintMode,
+    document: Option<u64>,
     /// The preset the settings were loaded from last (the Print Preset row's selection).
     preset: String,
     /// The saved preset the editor edits (empty: a new one).
@@ -157,7 +160,8 @@ pub fn open(app: &mut VectorcraftApp) -> Result<Value, String> {
     // The saved preset these settings are, if any (else [Default], shown as [Custom] if they differ).
     let preset = app.session.prefs.print_presets.iter().find(|p| p.settings == saved).map_or(DEFAULT_PRESET, |p| p.name.as_str()).to_string();
     let fields = fields_of(&saved)?;
-    start(app, PrintMode::Print, fields, preset, Default::default())
+    let document = st.uid;
+    start(app, PrintMode::Print, Some(document), fields, preset, Default::default())
 }
 
 /// Open the preset editor on the saved preset `name`, or on a new preset starting from `preset`
@@ -173,7 +177,7 @@ pub fn open_preset(app: &mut VectorcraftApp, params: &Value) -> Result<Value, St
         None => (s("preset").unwrap_or(DEFAULT_PRESET).to_string(), app.session.new_print_preset_name(), String::new()),
     };
     let set = app.session.print_preset_settings(&base).ok_or_else(|| format!("no print preset named `{base}`"))?;
-    start(app, PrintMode::PresetEditor, fields_of(&set)?, base, (editing, name))
+    start(app, PrintMode::PresetEditor, None, fields_of(&set)?, base, (editing, name))
 }
 
 /// Host the dialog over the settings `fields`; the preset editor edits the saved preset `editing` (empty: a new one)
@@ -181,6 +185,7 @@ pub fn open_preset(app: &mut VectorcraftApp, params: &Value) -> Result<Value, St
 fn start(
     app: &mut VectorcraftApp,
     mode: PrintMode,
+    document: Option<u64>,
     fields: DialogFields,
     preset: String,
     (editing, name): (String, String),
@@ -204,7 +209,7 @@ fn start(
     let taken: Vec<String> = taken_names(app);
     let named = editing.clone();
     let driver = driver(has_setup(app), &state.settings.destination);
-    let mut hosted = HostedPrint::new(state, fields, sections(&Lists::of(app)))
+    let mut hosted = HostedPrint::new(state, fields, sections(&Lists::of(app), crate::canvas::rulers::general_lengths(app)))
         .mode(mode)
         .layout(PrintLayout::Sections)
         .driver(driver)
@@ -217,7 +222,7 @@ fn start(
         hosted.set_json_field(&ctx, "name", json!(name))?;
     }
     let id = dialogs.with(|h| h.open(hosted));
-    app.print_dialog.open = Some(Open { id, mode, preset, editing, art: None, preview: None, driver });
+    app.print_dialog.open = Some(Open { id, mode, document, preset, editing, art: None, preview: None, driver });
     Ok(Value::Null)
 }
 
@@ -366,6 +371,30 @@ fn serve(app: &mut VectorcraftApp, ctx: &egui::Context, dialogs: &WindowDialogs,
         let _ = dialogs.with(|h| h.take_by_id::<HostedPrint>(open.id));
         return false;
     };
+    for event in std::mem::take(&mut d.events) {
+        apply_preset_event(app, dialogs, open, &mut d.settings, event);
+    }
+    if open.mode == PrintMode::Print {
+        let same = serde_json::from_value::<PrintSettings>(d.settings.clone())
+            .ok()
+            .is_some_and(|s| app.session.print_preset_settings(&open.preset) == Some(s));
+        let held = same.then(|| open.preset.clone());
+        let rows: Vec<PresetRow<String>> = std::iter::once(PresetRow::item(DEFAULT_PRESET.to_string(), tl!(DEFAULT_PRESET), 0))
+            .chain(app.session.prefs.print_presets.iter().map(|p| PresetRow::item(p.name.clone(), p.name.clone(), 0)))
+            .collect();
+        on(dialogs, |p| p.set_presets(rows, held, vec![DEFAULT_PRESET.to_string()]));
+    }
+    if open.document.is_some_and(|document| app.session.active().is_none_or(|st| st.uid != document)) {
+        let message = tl!("Return to the original drawing to print it");
+        on(dialogs, |p| {
+            p.set_sheet(None);
+            p.set_message(Some(message.into()));
+            if d.ok.is_some() {
+                p.answer_ok(Err(message.into()));
+            }
+        });
+        return true;
+    }
     // The row was drawn this frame with the controls of the printer before: the next frame shows the new ones.
     if d.driver != open.driver {
         open.driver = d.driver;
@@ -382,9 +411,6 @@ fn serve(app: &mut VectorcraftApp, ctx: &egui::Context, dialogs: &WindowDialogs,
         && let Err(e) = app.run("print.printerSetup", json!({ "printer": printer }))
     {
         app.status(e);
-    }
-    for event in std::mem::take(&mut d.events) {
-        apply_preset_event(app, dialogs, open, &mut d.settings, event);
     }
     let doc = app.session.active().map_or((0, 0), |s| (s.uid, s.revision));
     let stamp = (d.settings.to_string(), doc);
@@ -424,16 +450,6 @@ fn serve(app: &mut VectorcraftApp, ctx: &egui::Context, dialogs: &WindowDialogs,
             p.set_field("__summary.warnings", warnings.into());
             p.set_field("__inks", FieldValue::Json(inks));
         });
-    }
-    if open.mode == PrintMode::Print {
-        let same = serde_json::from_value::<PrintSettings>(d.settings.clone())
-            .ok()
-            .is_some_and(|s| app.session.print_preset_settings(&open.preset) == Some(s));
-        let held = same.then(|| open.preset.clone());
-        let rows: Vec<PresetRow<String>> = std::iter::once(PresetRow::item(DEFAULT_PRESET.to_string(), tl!(DEFAULT_PRESET), 0))
-            .chain(app.session.prefs.print_presets.iter().map(|p| PresetRow::item(p.name.clone(), p.name.clone(), 0)))
-            .collect();
-        on(dialogs, |p| p.set_presets(rows, held, vec![DEFAULT_PRESET.to_string()]));
     }
     if let Some(answer) = d.ok {
         let result = accept(app, open, &answer, &d.name);
@@ -658,9 +674,8 @@ fn note(key: &str, text: &'static str) -> Param {
 }
 
 /// A length in points, shown in the document's unit.
-fn length(key: &str, label: &'static str) -> Param {
-    // PLAN: the shown unit is the document's general unit; the framework's env supplies it once `Param::length` is written (wg.W21).
-    Param::number(key, label, 0.0, 1.0, 2).length(LengthUnits::new(UnitKind::Points, UnitKind::Points, 72.0))
+fn length(key: &str, label: &'static str, units: LengthUnits) -> Param {
+    Param::number(key, label, 0.0, 1.0, 2).length(units)
 }
 
 /// The ids of the scalings that tile (`tiles`), or that don't.
@@ -675,7 +690,7 @@ fn shown(key: &'static str, label: &'static str) -> Param {
 }
 
 /// The sections of the dialog, with the rows of each.
-fn sections(lists: &Lists) -> Vec<PrintSection> {
+fn sections(lists: &Lists, units: LengthUnits) -> Vec<PrintSection> {
     let tiles = scaling_ids(true);
     let flat = scaling_ids(false);
     let separations = OutputMode::Separations.id();
@@ -692,12 +707,15 @@ fn sections(lists: &Lists) -> Vec<PrintSection> {
         flag("collate", tl!("Collate")).enabled_when_in("copies", counts),
         flag("reverse", tl!("Reverse Order")),
         Param::new("artboards", tl!("Artboards"), ParamKind::radio(artboards, None)),
-        Param::new("range", tl!("Range:"), ParamKind::text("")).hint("1-3, 5").enabled_when("artboards", PrintArtboards::Range.id()),
+        Param::new("range", tl!("Range:"), ParamKind::text(""))
+            .hint("1-3, 5")
+            .enabled_when("artboards", PrintArtboards::Range.id())
+            .under_option(PrintArtboards::Range.id()),
         flag("skipBlank", tl!("Skip Blank Artboards")).enabled_when_in("artboards", [PrintArtboards::All.id(), PrintArtboards::Range.id()]),
         Param::section(tl!("Media")),
         pick::<Media>("media", tl!("Size:")),
-        length("width", tl!("Width:")).enabled_when("media", "custom"),
-        length("height", tl!("Height:")).enabled_when("media", "custom"),
+        length("width", tl!("Width:"), units).enabled_when("media", "custom"),
+        length("height", tl!("Height:"), units).enabled_when("media", "custom"),
         Param::section(tl!("Orientation")),
         flag("autoRotate", tl!("Auto-Rotate (turn the paper to each artboard)")),
         pick::<Orientation>("orientation", tl!("Orientation:")).enabled_when("autoRotate", false),
@@ -716,11 +734,11 @@ fn sections(lists: &Lists) -> Vec<PrintSection> {
             out.response
         })
         .enabled_when_in("scaling", flat.clone()),
-        length("placement.x", "X:").enabled_when_in("scaling", flat.clone()),
-        length("placement.y", "Y:").enabled_when_in("scaling", flat.clone()),
+        length("placement.x", "X:", units).enabled_when_in("scaling", flat.clone()),
+        length("placement.y", "Y:", units).enabled_when_in("scaling", flat.clone()),
         flag(PLACED, tl!("The Print Tiling tool placed the pages (uncheck to place them with the placement again)")).visible_when(PLACED, true),
-        length("tileOrigin.x", "X:").visible_when(PLACED, true),
-        length("tileOrigin.y", "Y:").visible_when(PLACED, true),
+        length("tileOrigin.x", "X:", units).visible_when(PLACED, true),
+        length("tileOrigin.y", "Y:", units).visible_when(PLACED, true),
         pick::<PrintScaling>("scaling", tl!("Scaling:")),
         Param::custom("scale", tl!("Scale:"), |ui, fields, _| {
             let mut parts = [Mixed::Same(fields.number("scale.width")), Mixed::Same(fields.number("scale.height"))];
@@ -766,13 +784,13 @@ fn sections(lists: &Lists) -> Vec<PrintSection> {
             Ok(())
         })
         .enabled_when_in("scaling", scaling_on),
-        length("overlap", tl!("Overlap:")).enabled_when_in("scaling", tiles.clone()),
+        length("overlap", tl!("Overlap:"), units).enabled_when_in("scaling", tiles.clone()),
         Param::new("tileRange", tl!("Tile Range:"), ParamKind::text("")).enabled_when_in("scaling", tiles.clone()),
         note("tilesNote", tl!("Tiles are numbered across, then down; leave the range empty for every tile.")).visible_when_in("scaling", tiles),
         flag("copiesPerSheet", tl!("Copies per Sheet (as many as fit, in a grid)")).enabled_when_in("scaling", flat),
-        length("gutter", tl!("Gutter:")).enabled_when("copiesPerSheet", true),
+        length("gutter", tl!("Gutter:"), units).enabled_when("copiesPerSheet", true),
     ];
-    let marks = marks_and_bleed();
+    let marks = marks_and_bleed(units);
     let output = vec![
         pick::<OutputMode>("output.mode", tl!("Mode:")),
         pick::<Emulsion>("output.emulsion", tl!("Emulsion:")),
@@ -811,7 +829,7 @@ fn sections(lists: &Lists) -> Vec<PrintSection> {
         .collect();
     let advanced = vec![
         Param::section(tl!("Printer")),
-        length("margin", tl!("Unprintable margin:")),
+        length("margin", tl!("Unprintable margin:"), units),
         note("marginNote", tl!("The edge of the paper the printer can't reach: the art goes inside it, and the preview shows it dashed.")),
         flag("advanced.printAsBitmap", tl!("Print as Bitmap")).enabled_when_in("output.mode", composite.clone()),
         note("bitmapNote", tl!("Each page prints as one image, at the document's raster effects resolution.")),
@@ -841,7 +859,7 @@ fn sections(lists: &Lists) -> Vec<PrintSection> {
 }
 
 /// The Marks and Bleed rows: no link between the bleed sides.
-fn marks_and_bleed() -> Vec<Param> {
+fn marks_and_bleed(units: LengthUnits) -> Vec<Param> {
     // PLAN: the marks' option rows follow the Save PDF dialog's `marks_and_bleeds` (export-w17 deletes it): the kinds, the weights and the bleed.
     let weights: Vec<(String, _)> = [0.125, 0.25, 0.5, 0.75, 1.0].iter().map(|w| (w.to_string(), format!("{w} pt").into())).collect();
     vec![
@@ -852,13 +870,13 @@ fn marks_and_bleed() -> Vec<Param> {
         flag("marks.pageInfo", tl!("Page Information")),
         pick::<vectorcraft_pdf::MarkKind>("marks.kind", tl!("Printer's Marks Type:")),
         Param::new("marks.weight", tl!("Trim Mark Weight:"), ParamKind::choice(weights, None)),
-        length("marks.offset", tl!("Offset:")),
+        length("marks.offset", tl!("Offset:"), units),
         Param::section(tl!("Bleeds")),
         flag("bleed.useDocument", tl!("Use document bleed settings")),
-        length("bleed.top", tl!("Top:")).enabled_when("bleed.useDocument", false),
-        length("bleed.bottom", tl!("Bottom:")).enabled_when("bleed.useDocument", false),
-        length("bleed.left", tl!("Left:")).enabled_when("bleed.useDocument", false),
-        length("bleed.right", tl!("Right:")).enabled_when("bleed.useDocument", false),
+        length("bleed.top", tl!("Top:"), units).enabled_when("bleed.useDocument", false),
+        length("bleed.bottom", tl!("Bottom:"), units).enabled_when("bleed.useDocument", false),
+        length("bleed.left", tl!("Left:"), units).enabled_when("bleed.useDocument", false),
+        length("bleed.right", tl!("Right:"), units).enabled_when("bleed.useDocument", false),
     ]
 }
 

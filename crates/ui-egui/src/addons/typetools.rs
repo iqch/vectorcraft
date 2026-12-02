@@ -3,6 +3,7 @@
 //! and runs `addon.type.textTweaker` on OK.
 
 use craft::menu::Node;
+use craft::ui::contract::Bind;
 use craft::ui::patterns::form_dialogs::{DialogFields, FieldValue, Param, ParamDialog, ParamKind};
 use craft::ui::runtime::env::UnitKind;
 use serde_json::{Value, json};
@@ -10,6 +11,8 @@ use serde_json::{Value, json};
 use crate::VectorcraftApp;
 use crate::addons::dialogs::{self, Spec};
 use crate::menus::{c, cp};
+
+pub mod numbers;
 
 /// The command the dialog runs.
 pub const COMMAND: &str = "addon.type.textTweaker";
@@ -39,7 +42,11 @@ pub const RELEASE_MODES: &[(&str, &str)] = &[("Text and Path", "both"), ("Path O
 
 /// Object › Plug-ins › Type Tools.
 pub fn menu() -> Vec<Node> {
-    vec![c("Text Tweaker…", COMMAND), cp("Release Type on a Path…", RELEASE, json!({"mode": "both", "keepOriginal": false}))]
+    vec![
+        c("Text Tweaker…", COMMAND),
+        cp("Release Type on a Path…", RELEASE, json!({"mode": "both", "keepOriginal": false})),
+        c("Make Numbers Sequence…", numbers::COMMAND),
+    ]
 }
 
 /// The attribute row of param `key` (the first, Font Size, for an unknown one).
@@ -116,7 +123,7 @@ pub(crate) fn open(app: &mut VectorcraftApp) -> Result<Value, String> {
                 .enabled_when("shape", FieldValue::Text("random".into())),
             Param::new("skipSpaces", tl!("Skip Spaces"), ParamKind::bool(true)),
         ]);
-        ParamDialog::new(COMMAND, tl!("Text Tweaker"), rows).previews(true)
+        ParamDialog::new(COMMAND, tl!("Text Tweaker"), rows).values(Bind::bound(fields)).previews(true)
     })
 }
 

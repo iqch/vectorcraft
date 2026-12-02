@@ -21,13 +21,13 @@ concurrency:
 
 jobs:
   git-sources:
-    name: Git dependencies come from storytold
+    name: Git dependencies use approved sources
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Git dependencies come from storytold
+      - name: Git dependencies use approved sources
         run: |
           set -euo pipefail
           test -f Cargo.lock || { echo "Cargo.lock is missing"; exit 1; }
@@ -51,12 +51,10 @@ jobs:
           python3 - <<'PY'
           import sys, tomllib
           lock = tomllib.load(open("Cargo.lock", "rb"))
-          bad = sorted({p["source"] for p in lock.get("package", [])
-                        if p.get("source", "").startswith("git+")
-                        and not p["source"].startswith("git+https://github.com/storytold/")})
-          if bad:
-              print("Git dependencies outside github.com/storytold:", *bad, sep="\n")
-              sys.exit(1)
+          nurbs_source = "git+https://github.com/iqch/craft-nurbs.git?tag=v0.2.0#21a29737b1fd432074923d0f5a118a4329a90f82"
+          bad = sorted({p["source"] for p in lock.get("package", []) if p.get("source", "").startswith("git+") and not p["source"].startswith("git+https://github.com/storytold/") and p["source"] != nurbs_source})
+          print("Git dependency policy:", "FAILED" if bad else "OK", *bad, sep="\n")
+          sys.exit(1 if bad else 0)
           PY
 
   release:
@@ -69,7 +67,9 @@ jobs:
     with:
       app-name: vectorcraft
       app-title: VectorCraft
-      craft-fonts-ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+      macos-runner: macos-15
+      macos-split-build: true
+      craft-fonts-ref: 16bbfc3d451fad51971ca3f2a28c1e69e279b67c
       web-craft-fonts: true
       version: ${{ inputs.version }}
     secrets:

@@ -9,6 +9,78 @@ use super::*;
 use crate::tests::panel_harness::Panel;
 use crate::tests::synthetic::key_frame;
 
+/// Two selected groups offer Ungroup and not Isolate Group. The same holds when a path is
+/// selected ahead of a group, and when a group that holds another group is selected with other art.
+#[test]
+fn two_groups_offer_ungroup_without_isolate_group() {
+    let mut app = new_app();
+    let (first, second) = (group_at(&mut app, 20.0), group_at(&mut app, 160.0));
+    // The later group is first in the selection, so a check of only the first node still sees a group.
+    app.run("select.set", json!({"ids": [second, first]})).unwrap();
+
+    let mut panel = Panel::new(app, quick_action_buttons);
+    assert!(panel.shows("Ungroup") && !panel.shows("Isolate Group"));
+    assert!(!panel.shows("Unite"), "groups are not a vector selection");
+    // A path selected ahead of a group that itself holds a group.
+    let inner = group_at(&mut panel.app(), 300.0);
+    let beside = rect(&mut panel.app(), 380.0, 20.0, 30.0, 30.0);
+    panel.app().run("select.set", json!({"ids": [inner, beside]})).unwrap();
+    let outer = panel.app().run("object.group", json!({})).unwrap()["id"].clone();
+    let ahead = rect(&mut panel.app(), 20.0, 120.0, 24.0, 24.0);
+    panel.app().run("select.set", json!({"ids": [ahead, outer]})).unwrap();
+    panel.frame();
+    assert!(panel.shows("Ungroup") && !panel.shows("Isolate Group"), "path then nested group");
+    assert!(panel.shows("Group") && panel.shows("Make Clipping Mask"));
+    assert!(!panel.shows("Unite"), "a group in the selection");
+}
+
+/// One selected group offers Ungroup and Isolate Group, including a group that holds another group.
+#[test]
+fn one_group_offers_ungroup_and_isolate_group() {
+    let mut app = new_app();
+    let inner = group_at(&mut app, 20.0);
+    let beside = rect(&mut app, 120.0, 20.0, 30.0, 30.0);
+    app.run("select.set", json!({"ids": [inner, beside]})).unwrap();
+    let outer = app.run("object.group", json!({})).unwrap()["id"].clone();
+    app.run("select.set", json!({"ids": [outer]})).unwrap();
+
+    let panel = Panel::new(app, quick_action_buttons);
+    assert!(panel.shows("Ungroup") && panel.shows("Isolate Group"));
+    assert!(!panel.shows("Unite") && !panel.shows("Make Clipping Mask"), "one group");
+}
+
+/// Several paths, or a compound path with another path, offer Group, Make Clipping Mask and Unite.
+/// Unite joins them in one undo step. A path selected with type does not offer Unite.
+#[test]
+fn several_paths_offer_group_clipping_mask_and_unite() {
+    let mut app = new_app();
+    let (a, b) = (rect(&mut app, 20.0, 20.0, 40.0, 40.0), rect(&mut app, 80.0, 20.0, 40.0, 40.0));
+    app.run("select.set", json!({"ids": [a, b]})).unwrap();
+
+    let mut panel = Panel::new(app, quick_action_buttons);
+    assert!(panel.shows("Group") && panel.shows("Make Clipping Mask") && panel.shows("Unite"));
+    let before = panel.app().session.active().unwrap().selection.objects.len();
+    let depth = undo_depth(&panel.app());
+    panel.click("Unite");
+    let after = panel.app().session.active().unwrap().selection.objects.len();
+    assert!(after < before, "Unite joins the paths");
+    assert_eq!(undo_depth(&panel.app()), depth + 1, "one undo step");
+    panel.app().run("edit.undo", json!({})).unwrap();
+    assert_eq!(panel.app().session.active().unwrap().selection.objects.len(), before, "Undo restores the paths");
+    // A compound path and another path.
+    panel.app().run("select.set", json!({"ids": [a.clone(), b.clone()]})).unwrap();
+    let compound = panel.app().run("object.compoundPath.make", json!({})).unwrap()["id"].clone();
+    let c = rect(&mut panel.app(), 160.0, 20.0, 40.0, 40.0);
+    panel.app().run("select.set", json!({"ids": [compound, c]})).unwrap();
+    panel.frame();
+    assert!(panel.shows("Group") && panel.shows("Make Clipping Mask") && panel.shows("Unite"), "compound path");
+    // Type with a path is not a vector-only selection.
+    let text = panel.app().run("text.create", json!({"x": 50, "y": 200, "text": "Hi"})).unwrap()["id"].clone();
+    panel.app().run("select.set", json!({"ids": [c, text]})).unwrap();
+    panel.frame();
+    assert!(panel.shows("Group") && !panel.shows("Unite"), "path and type");
+}
+
 /// One selected clip group has Edit Clipping Path and Edit Contents at the top of the panel,
 /// above the Transform section and before every other section, and they select its clipping path
 /// or its clipped art; one that clips nothing has Edit Clipping Path alone. A plain group, or a
@@ -56,6 +128,154 @@ fn one_clip_group_has_edit_clipping_path_and_edit_contents_at_the_top() {
     assert!(panel.shows("Edit Clipping Path") && !panel.shows("Edit Contents"), "nothing to edit");
     panel.click("Edit Clipping Path");
     assert_eq!(selected(&panel), std::slice::from_ref(&mask), "Edit Clipping Path selects the clipping path");
+}
+
+/// Selecting a second object, and going back to one, draws the panel in one pass: the sections are measured for the
+/// new selection before they are placed, so the frame is not discarded and drawn again. The frame after each change
+/// and a frame with no change take one pass too.
+#[test]
+fn a_selection_change_draws_the_panel_in_one_pass() {
+    let mut app = new_app();
+    let (a, b) = (rect(&mut app, 20.0, 20.0, 40.0, 40.0), rect(&mut app, 120.0, 20.0, 60.0, 30.0));
+    app.run("select.set", json!({"ids": [a]})).unwrap();
+    let mut panel = Panel::new(app, show);
+    let passes = |panel: &mut Panel| {
+        let before = panel.ctx().cumulative_pass_nr();
+        panel.frame();
+        panel.ctx().cumulative_pass_nr() - before
+    };
+    panel.frame();
+    assert_eq!(passes(&mut panel), 1, "a settled frame");
+    for round in 0..2 {
+        for (what, ids) in [("select two", json!([a, b])), ("select one", json!([b])), ("select the other", json!([a]))] {
+            panel.app().run("select.set", json!({ "ids": ids })).unwrap();
+            assert_eq!(passes(&mut panel), 1, "{what}, round {round}");
+            assert_eq!(passes(&mut panel), 1, "the frame after {what}, round {round}");
+        }
+    }
+}
+
+/// The same selection changes in the whole window, with the Properties panel docked: each frame takes one pass, so
+/// the canvas and the other panels are drawn once.
+#[test]
+fn a_selection_change_draws_the_window_in_one_pass() {
+    let mut app = new_app();
+    let (a, b) = (rect(&mut app, 20.0, 20.0, 40.0, 40.0), rect(&mut app, 120.0, 20.0, 60.0, 30.0));
+    app.run("select.set", json!({"ids": [a]})).unwrap();
+    app.run("window.panel", json!({"panel": "properties"})).unwrap();
+    let ctx = crate::testing::ui_context();
+    let mut time = 0.0;
+    let mut passes = |app: &mut VectorcraftApp| {
+        time += 1.0 / 60.0;
+        let raw = egui::RawInput {
+            time: Some(time),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))),
+            focused: true,
+            ..Default::default()
+        };
+        let before = ctx.cumulative_pass_nr();
+        let _ = crate::testing::app_frame(app, &ctx, raw);
+        ctx.cumulative_pass_nr() - before
+    };
+    for _ in 0..4 {
+        passes(&mut app);
+    }
+    assert_eq!(passes(&mut app), 1, "a settled frame");
+    for round in 0..2 {
+        for (what, ids) in [("select two", json!([a, b])), ("select one", json!([b])), ("select the other", json!([a]))] {
+            app.run("select.set", json!({ "ids": ids })).unwrap();
+            assert_eq!(passes(&mut app), 1, "{what}, round {round}");
+            assert_eq!(passes(&mut app), 1, "the frame after {what}, round {round}");
+        }
+    }
+}
+
+/// Dragging the selected object with the Selection tool, with the Properties panel docked, does not measure the
+/// panel's sections on each pointer move, and each frame of the drag takes one pass. The release measures them once
+/// for the moved object, and so does an edit made without a drag.
+#[test]
+fn a_drag_does_not_measure_the_sections_on_each_move() {
+    let measures = || SECTION_MEASURES.with(std::cell::Cell::get);
+    let mut app = new_app();
+    let a = rect(&mut app, 100.0, 100.0, 80.0, 80.0);
+    app.run("select.set", json!({"ids": [a]})).unwrap();
+    app.run("window.panel", json!({"panel": "properties"})).unwrap();
+    app.select_tool("selection");
+    let ctx = crate::testing::ui_context();
+    let mut time = 0.0;
+    // One frame with `events` → (the passes it took, the section measures it made).
+    let mut frame = |app: &mut VectorcraftApp, events: Vec<Event>| {
+        time += 1.0 / 60.0;
+        let raw = egui::RawInput {
+            time: Some(time),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))),
+            focused: true,
+            events,
+            ..Default::default()
+        };
+        let (pass, measured) = (ctx.cumulative_pass_nr(), measures());
+        let _ = crate::testing::app_frame(app, &ctx, raw);
+        (ctx.cumulative_pass_nr() - pass, measures() - measured)
+    };
+    for _ in 0..4 {
+        frame(&mut app, vec![]);
+    }
+    let x = |app: &VectorcraftApp| {
+        let st = app.session.active().unwrap();
+        st.selection.objects.first().and_then(|id| st.doc.node(*id)).and_then(|n| n.geometric_bounds()).unwrap().x0
+    };
+    let start_x = x(&app);
+    let start = app.canvas_view().unwrap().to_screen(craft::behavior::kurbo::Point::new(140.0, 140.0));
+    let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    frame(&mut app, vec![Event::PointerMoved(start)]);
+    assert_eq!(frame(&mut app, vec![button(start, true)]), (1, 0), "the press");
+    let mut at = start;
+    for step in 1..=6 {
+        at = start + egui::vec2(8.0 * step as f32, 5.0 * step as f32);
+        assert_eq!(frame(&mut app, vec![Event::PointerMoved(at)]), (1, 0), "move {step} of the drag");
+    }
+    assert_eq!(frame(&mut app, vec![button(at, false)]), (1, 1), "the release measures the moved object's sections once");
+    assert!(x(&app) > start_x, "the drag moved the object");
+    assert_eq!(frame(&mut app, vec![]).1, 0, "a settled frame");
+    app.run("object.move", json!({"dx": 5, "dy": 0})).unwrap();
+    assert_eq!(frame(&mut app, vec![]).1, 1, "an edit without a drag measures the sections");
+}
+
+/// An edit made while an undo group is open, as a scrubbed field's drag makes, is measured once the group ends, also
+/// when ending it does not move the document's revision.
+#[test]
+fn an_edit_during_a_drag_is_measured_when_the_drag_ends_without_a_new_revision() {
+    let measures = || SECTION_MEASURES.with(std::cell::Cell::get);
+    let mut app = new_app();
+    let a = rect(&mut app, 100.0, 100.0, 80.0, 80.0);
+    app.run("select.set", json!({"ids": [a]})).unwrap();
+    app.run("window.panel", json!({"panel": "properties"})).unwrap();
+    let ctx = crate::testing::ui_context();
+    let mut time = 0.0;
+    let mut frame = |app: &mut VectorcraftApp| {
+        time += 1.0 / 60.0;
+        let raw = egui::RawInput {
+            time: Some(time),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))),
+            focused: true,
+            ..Default::default()
+        };
+        let measured = measures();
+        let _ = crate::testing::app_frame(app, &ctx, raw);
+        measures() - measured
+    };
+    for _ in 0..4 {
+        frame(&mut app);
+    }
+    app.run("edit.undoGroup.begin", json!({})).unwrap();
+    assert_eq!(frame(&mut app), 0, "opening the group");
+    app.run("object.move", json!({"dx": 5, "dy": 0})).unwrap();
+    assert_eq!(frame(&mut app), 0, "an edit inside the group");
+    let revision = app.session.active().unwrap().revision;
+    app.run("edit.undoGroup.end", json!({})).unwrap();
+    assert_eq!(app.session.active().unwrap().revision, revision, "ending the group keeps the revision");
+    assert_eq!(frame(&mut app), 1, "the end of the group measures the edit");
+    assert_eq!(frame(&mut app), 0, "a settled frame");
 }
 
 /// Start Global Edit in Quick Actions starts it on the one selected path, the button then reads
@@ -107,6 +327,34 @@ fn global_edit_starting_closes_the_quick_action_options() {
     panel.frame();
     panel.frame();
     assert!(!panel.app().ui.properties_panel.global_edit_open && !panel.shows(&results), "the options stay closed once Global Edit stops");
+}
+
+/// The Global Edit Options are two groups, Match and On Artboards, and the Results line: the On Artboards caption is a
+/// stack gap below the Size option, and the Results line a stack gap below Include Objects On Canvas.
+#[test]
+fn global_edit_options_groups_are_a_stack_gap_apart() {
+    use craft::ui::contract::Role;
+    crate::i18n::set_current(crate::i18n::Lang::EN);
+    let stack = std::rc::Rc::new(std::cell::Cell::new(0.0));
+    let seen = std::rc::Rc::clone(&stack);
+    craft::ui::testing::Fixture::new(move |ui| seen.set(craft::ui::runtime::env::Env::of(ui).tokens.space.gap.stack)).frame(vec![]);
+    let stack = stack.get();
+    assert!(stack > 0.0, "the interface resolved its stack gap");
+    let mut app = new_app();
+    let a = rect(&mut app, 20.0, 20.0, 40.0, 40.0);
+    rect(&mut app, 200.0, 20.0, 40.0, 40.0);
+    app.run("select.set", json!({"ids": [a]})).unwrap();
+    let mut panel = Panel::new(app, super::appearance_section::global_edit_row);
+    panel.click("Global Edit Options");
+    let results = global_edit_results(2);
+    assert!(panel.shows(&results), "the options open");
+    let size = panel.rect_role("Size", Role::CHECK_BOX);
+    let caption = panel.rect_role("On Artboards", Role::LABEL);
+    let canvas = panel.rect_role("Include Objects On Canvas", Role::CHECK_BOX);
+    let line = panel.rect(&results);
+    let (above, below) = (caption.top() - size.bottom(), line.top() - canvas.bottom());
+    assert!(above >= stack - 0.5, "On Artboards is {above} below Size, under the stack gap {stack}");
+    assert!(below >= stack - 0.5, "Results is {below} below the last option, under the stack gap {stack}");
 }
 
 /// The options' Results count is found once per document revision, options and selected
@@ -984,6 +1232,44 @@ fn quick_actions_follow_the_selection() {
     }
 }
 
+/// The panel lists the Quick Actions once per change of what they depend on, not in every frame. It runs in a process
+/// of its own ([`crate::testing::in_own_process`]): what they depend on holds the menus' key, with the installed
+/// plug-ins' revision and the fonts' generation, which are the whole process's.
+#[test]
+fn quick_actions_are_listed_again_only_after_a_change() {
+    if !crate::testing::in_own_process("panels::properties::tests::quick_actions_are_listed_again_only_after_a_change") {
+        return;
+    }
+    let mut app = new_app();
+    // The scan of the installed fonts, which the app starts, changes the fonts' generation when it ends: wait for it.
+    vectorcraft_text::FontDb::global().family_list();
+    rect(&mut app, 10.0, 10.0, 40.0, 40.0);
+    rect(&mut app, 80.0, 10.0, 40.0, 40.0);
+    let ctx = crate::testing::ui_context();
+    let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0)));
+    let mut time = 0.0;
+    let mut frame = |app: &mut VectorcraftApp| {
+        time += 0.05;
+        crate::testing::app_frame(app, &ctx, egui::RawInput { time: Some(time), screen_rect, ..Default::default() });
+    };
+    for _ in 0..3 {
+        frame(&mut app);
+    }
+    let lists = || QUICK_ACTION_LISTS.with(|n| n.get());
+    let shown = |app: &VectorcraftApp| app.ui.properties_panel.quick_actions.as_ref().map(|(_, a)| a.iter().map(|a| a.command).collect::<Vec<_>>());
+    assert!(shown(&app).is_some_and(|a| !a.contains(&"object.group")), "one object selected: no Group");
+    let before = lists();
+    frame(&mut app);
+    frame(&mut app);
+    assert_eq!(lists() - before, 0, "frames with nothing changed list no Quick Actions");
+    app.run("select.all", json!({})).unwrap();
+    let before = lists();
+    frame(&mut app);
+    frame(&mut app);
+    assert_eq!(lists() - before, 1, "a new selection lists them once");
+    assert!(shown(&app).is_some_and(|a| a.contains(&"object.group")), "two objects selected: Group");
+}
+
 /// A brushed stroke with a variable width: the Width Profile list lists only Uniform, which removes
 /// the profile.
 #[test]
@@ -1003,6 +1289,66 @@ fn the_width_profile_of_a_brushed_stroke_offers_only_uniform() {
     assert_eq!(profile, None);
 }
 
+/// Two selected strokes, the shown one uniform and the other with a variable width: the Width
+/// Profile row still shows, and its Uniform removes the other stroke's profile. With brushes on both
+/// strokes the list holds only Uniform. Once both are uniform the row is hidden again.
+#[test]
+fn the_width_profile_shows_while_another_selected_stroke_has_a_variable_width() {
+    for brushed in [false, true] {
+        let mut app = new_app();
+        let a = app.run("shape.line", json!({"x1": 20, "y1": 100, "x2": 300, "y2": 100})).unwrap()["id"].clone();
+        let b = app.run("shape.line", json!({"x1": 20, "y1": 160, "x2": 300, "y2": 160})).unwrap()["id"].clone();
+        app.run("select.set", json!({"ids": [b]})).unwrap();
+        app.run("stroke.set", json!({"profile": "lens"})).unwrap();
+        if brushed {
+            app.run("brush.apply", json!({"ids": [a, b], "name": "3 pt. Round"})).unwrap();
+        }
+        app.run("select.set", json!({"ids": [a, b]})).unwrap();
+        assert_eq!(super::super::current_stroke(&app).and_then(|s| s.profile), None, "the shown stroke is uniform");
+        let mut panel = Panel::new(app, show);
+        assert!(panel.shows("Profile"), "brushed {brushed}");
+        panel.click("Profile");
+        assert_eq!(panel.shows("Taper Start"), !brushed, "brushed {brushed}");
+        panel.click("Uniform");
+        let profile = panel
+            .app()
+            .session
+            .active()
+            .unwrap()
+            .doc
+            .node(vectorcraft_doc::NodeId(b.as_u64().unwrap()))
+            .unwrap()
+            .appearance
+            .stroke()
+            .unwrap()
+            .profile
+            .clone();
+        assert_eq!(profile, None, "brushed {brushed}");
+        assert!(!panel.shows("Profile"), "brushed {brushed}: every stroke is uniform");
+    }
+}
+
+/// The Width Profile row follows a change of selection that leaves the document as it was: it
+/// hides when the stroke with a variable width leaves the selection and shows again when it comes
+/// back.
+#[test]
+fn the_width_profile_row_follows_a_selection_change() {
+    let mut app = new_app();
+    let a = app.run("shape.line", json!({"x1": 20, "y1": 100, "x2": 300, "y2": 100})).unwrap()["id"].clone();
+    let b = app.run("shape.line", json!({"x1": 20, "y1": 160, "x2": 300, "y2": 160})).unwrap()["id"].clone();
+    app.run("select.set", json!({"ids": [b]})).unwrap();
+    app.run("stroke.set", json!({"profile": "lens"})).unwrap();
+    app.run("select.set", json!({"ids": [a, b]})).unwrap();
+    let mut panel = Panel::new(app, show);
+    assert!(panel.shows("Profile"), "the other stroke has a variable width");
+    panel.app().run("select.set", json!({"ids": [a]})).unwrap();
+    panel.frame();
+    assert!(!panel.shows("Profile"), "the uniform stroke alone");
+    panel.app().run("select.set", json!({"ids": [a, b]})).unwrap();
+    panel.frame();
+    assert!(panel.shows("Profile"), "both strokes again");
+}
+
 /// With Direct Selection, a path whose corner is selected shows that corner's kind and radius;
 /// each edit sets that corner alone in one undo step. Not with the Selection tool, nor with the
 /// whole path selected; a live rectangle keeps its own Corner Radius row instead.
@@ -1016,7 +1362,7 @@ fn direct_selected_corners_show_their_kind_and_radius() {
     panel.app().select_tool("directSelection");
     panel.app().run("select.anchors", json!({"id": star, "anchors": [[0, 2]], "mode": "set"})).unwrap();
     panel.frame();
-    assert!(panel.shows("Corner") && panel.shows("Corner Radius"));
+    assert!(panel.shows("Corner") && panel.shows("Corner Radius") && panel.shows("Corners"));
     let corners = |panel: &Panel| {
         let n = panel.app().session.active().unwrap().doc.node(vectorcraft_doc::NodeId(star)).unwrap().clone();
         let lc = vectorcraft_doc::LiveCorners::of(&n).unwrap();
@@ -1041,6 +1387,152 @@ fn direct_selected_corners_show_their_kind_and_radius() {
     panel.app().run("select.anchors", json!({"id": r, "anchors": [[0, 1]], "mode": "set"})).unwrap();
     panel.frame();
     assert!(panel.shows("Corner") && panel.shows("Corner Radius"));
+    // And the Corners link, for the pop-up's rounding: Relative on the picked corner's rectangle.
+    panel.click("Corners");
+    panel.click("Relative");
+    let n = panel.app().session.active().unwrap().doc.node(vectorcraft_doc::NodeId(r)).unwrap().clone();
+    assert!(vectorcraft_doc::LiveCorners::of(&n).unwrap().radii_relative());
+}
+
+/// With Direct Selection, a live rectangle or live polygon selected whole keeps its own rows and
+/// shows the Corners link, whose pop-up sets every corner of the shape. A path with Live Corners
+/// selected whole shows no corner rows.
+#[test]
+fn a_whole_live_shape_with_direct_selection_shows_the_corners_link() {
+    let mut app = new_app();
+    app.select_tool("directSelection");
+    let r = rect(&mut app, 20.0, 20.0, 60.0, 40.0).as_u64().unwrap();
+    let polygon = app.run("shape.polygon", json!({"cx": 200, "cy": 150, "radius": 50, "sides": 5})).unwrap()["id"].as_u64().unwrap();
+    app.run("select.set", json!({"ids": [polygon]})).unwrap();
+    let mut panel = Panel::new(app, show);
+    assert!(panel.shows("Corners"), "polygon");
+    panel.app().run("select.set", json!({"ids": [r]})).unwrap();
+    panel.frame();
+    assert!(panel.shows("Corners") && panel.shows("Corner Radius"), "rectangle");
+    // The pop-up's rounding: Relative on the rectangle.
+    panel.click("Corners");
+    let depth = undo_depth(&panel.app());
+    panel.click("Relative");
+    assert_eq!(undo_depth(&panel.app()), depth + 1, "one undo step");
+    let n = panel.app().session.active().unwrap().doc.node(vectorcraft_doc::NodeId(r)).unwrap().clone();
+    assert!(vectorcraft_doc::LiveCorners::of(&n).unwrap().radii_relative());
+    // A plain path selected whole: no corner selected.
+    let path = square_path(&mut panel.app(), 200.0);
+    panel.app().select_tool("directSelection");
+    panel.app().run("select.set", json!({"ids": [path]})).unwrap();
+    panel.frame();
+    assert!(!panel.shows("Corner") && !panel.shows("Corners"));
+}
+
+/// A live rectangle with Relative rounding shows its radius as a document length in its Corner
+/// Radius field, as the Corners pop-up does, not as the fraction it stores.
+#[test]
+fn a_relative_live_rectangle_shows_its_radius_as_a_length() {
+    let mut app = new_app();
+    let r = rect(&mut app, 20.0, 20.0, 60.0, 40.0).as_u64().unwrap();
+    app.run("select.set", json!({"ids": [r]})).unwrap();
+    app.run("object.setLiveShape", json!({"ids": [r], "radius": 10})).unwrap();
+    app.run("object.setLiveShape", json!({"ids": [r], "relativeRadii": true})).unwrap();
+    let n = app.session.active().unwrap().doc.node(vectorcraft_doc::NodeId(r)).unwrap().clone();
+    assert!(vectorcraft_doc::LiveCorners::of(&n).unwrap().radii_relative());
+    let shown = crate::panels::corner_radius(&app, &n).unwrap();
+    assert!((shown - 10.0).abs() < 1e-6, "the field shows {shown}");
+    assert_eq!(crate::panels::picked_corners(&app).unwrap().radius.map(|r| (r - 10.0).abs() < 1e-6), Some(true), "as the pop-up does");
+}
+
+/// A square path, not a live shape, its top-left corner at (`x`, 50) → its id.
+fn square_path(app: &mut VectorcraftApp, x: f64) -> u64 {
+    let id = rect(app, x, 50.0, 100.0, 100.0);
+    app.run("select.set", json!({"ids": [id]})).unwrap();
+    app.run("object.expandShape", json!({})).unwrap();
+    id.as_u64().unwrap()
+}
+
+/// The radius and kind of each corner of path `id`, from the top-left clockwise.
+fn path_corners(app: &VectorcraftApp, id: u64) -> Vec<(f64, vectorcraft_geom::shapes::CornerKind)> {
+    let n = app.session.active().unwrap().doc.node(vectorcraft_doc::NodeId(id)).unwrap().clone();
+    let lc = vectorcraft_doc::LiveCorners::of(&n).unwrap();
+    (0..4).map(|k| (lc.radius(k), lc.kind(k))).collect()
+}
+
+/// The Corners link opens a pop-up with the corner kind, the radius and the rounding of the
+/// Direct-Selected corners. A radius typed there, or a kind or rounding picked, sets the three
+/// picked corners and leaves the fourth as it is, each in one undo step.
+#[test]
+fn the_corners_link_opens_the_settings_of_the_picked_corners() {
+    let mut app = new_app();
+    let id = square_path(&mut app, 50.0);
+    app.select_tool("directSelection");
+    app.run("select.anchors", json!({"id": id, "anchors": [[0, 0], [0, 1], [0, 2]], "mode": "set"})).unwrap();
+    let mut panel = Panel::new(app, show);
+    assert!(!panel.shows("Relative") && !panel.shows("Chamfer"), "closed");
+    panel.click("Corners");
+    for name in ["Round", "Inverted Round", "Chamfer", "Radius", "Relative", "Absolute"] {
+        assert!(panel.shows(name), "the pop-up has {name}");
+    }
+    let depth = undo_depth(&panel.app());
+    panel.type_into("Radius", "18");
+    assert_eq!(undo_depth(&panel.app()), depth + 1, "one undo step");
+    let (round, chamfer) = (vectorcraft_geom::shapes::CornerKind::Round, vectorcraft_geom::shapes::CornerKind::Chamfer);
+    assert_eq!(path_corners(&panel.app(), id), vec![(18.0, round), (18.0, round), (18.0, round), (0.0, round)]);
+    // A kind, picked in the pop-up.
+    panel.click("Chamfer");
+    assert_eq!(undo_depth(&panel.app()), depth + 2, "one undo step");
+    assert_eq!(path_corners(&panel.app(), id), vec![(18.0, chamfer), (18.0, chamfer), (18.0, chamfer), (0.0, round)]);
+    // Relative rounding, for the path the corners are on.
+    panel.click("Relative");
+    assert_eq!(undo_depth(&panel.app()), depth + 3, "one undo step");
+    let n = panel.app().session.active().unwrap().doc.node(vectorcraft_doc::NodeId(id)).unwrap().clone();
+    assert!(vectorcraft_doc::LiveCorners::of(&n).unwrap().radii_relative());
+}
+
+/// With a corner of each of two paths Direct-Selected and their radii different, the pop-up's
+/// radius is blank; a radius typed there sets both corners, and no other, in one undo step.
+#[test]
+fn the_corners_pop_up_sets_picked_corners_across_paths() {
+    let mut app = new_app();
+    let (a, b) = (square_path(&mut app, 20.0), square_path(&mut app, 200.0));
+    app.run("object.setLiveShape", json!({"ids": [a], "corners": [0], "radius": 5})).unwrap();
+    app.select_tool("directSelection");
+    app.run("select.anchors", json!({"id": a, "anchors": [[0, 0]], "mode": "set"})).unwrap();
+    app.run("select.anchors", json!({"id": b, "anchors": [[0, 1]], "mode": "add"})).unwrap();
+    assert_eq!(crate::panels::picked_corners(&app).unwrap().radius, None, "blank while the radii differ");
+    let mut panel = Panel::new(app, show);
+    panel.click("Corners");
+    let depth = undo_depth(&panel.app());
+    panel.type_into("Radius", "7");
+    assert_eq!(undo_depth(&panel.app()), depth + 1, "one undo step");
+    let round = vectorcraft_geom::shapes::CornerKind::Round;
+    assert_eq!(path_corners(&panel.app(), a), vec![(7.0, round), (0.0, round), (0.0, round), (0.0, round)]);
+    assert_eq!(path_corners(&panel.app(), b), vec![(0.0, round), (7.0, round), (0.0, round), (0.0, round)]);
+}
+
+/// With a corner of one path Direct-Selected and a second path selected whole, the pop-up picks
+/// that corner and every corner of the second path. While one path is Relative and the other
+/// Absolute, no rounding is chosen; picking Absolute sets both paths in one undo step.
+#[test]
+fn the_corners_pop_up_takes_every_corner_of_a_whole_path_and_mixed_rounding() {
+    let mut app = new_app();
+    let (a, b) = (square_path(&mut app, 20.0), square_path(&mut app, 200.0));
+    app.run("object.setLiveShape", json!({"ids": [a], "corners": [0], "radius": 5})).unwrap();
+    app.run("object.setLiveShape", json!({"ids": [a], "relativeRadii": true})).unwrap();
+    app.select_tool("directSelection");
+    app.run("select.set", json!({"ids": [b]})).unwrap();
+    app.run("select.anchors", json!({"id": a, "anchors": [[0, 0]], "mode": "add"})).unwrap();
+    let picked = crate::panels::picked_corners(&app).unwrap();
+    assert_eq!(picked.relative, None, "no rounding while the paths differ");
+    assert_eq!(picked.items.len(), 2);
+    let mut panel = Panel::new(app, show);
+    panel.click("Corners");
+    let depth = undo_depth(&panel.app());
+    panel.click("Absolute");
+    assert_eq!(undo_depth(&panel.app()), depth + 1, "one undo step");
+    assert_eq!(crate::panels::picked_corners(&panel.app()).unwrap().relative, Some(false), "both Absolute");
+    panel.type_into("Radius", "7");
+    assert_eq!(undo_depth(&panel.app()), depth + 2, "one undo step");
+    let round = vectorcraft_geom::shapes::CornerKind::Round;
+    assert_eq!(path_corners(&panel.app(), a), vec![(7.0, round), (0.0, round), (0.0, round), (0.0, round)]);
+    assert_eq!(path_corners(&panel.app(), b), vec![(7.0, round); 4], "every corner of the path selected whole");
 }
 
 /// One effect on the one selected object shows its name and a Delete icon beside the fx button,
@@ -1092,6 +1584,32 @@ fn one_effect_has_a_delete_icon_in_appearance() {
     panel.app().run("select.set", json!({"ids": [id, other]})).unwrap();
     panel.frame();
     assert!(!panel.shows(&name), "two objects");
+}
+
+#[test]
+fn properties_remove_effect_requires_the_whole_symbol_instance() {
+    let mut app = new_app();
+    let left = rect(&mut app, 20.0, 20.0, 20.0, 20.0);
+    let right = rect(&mut app, 60.0, 20.0, 20.0, 20.0);
+    let instance = app.run("symbol.new", json!({"type": "dynamic", "ids": [left, right]})).unwrap()["id"].clone();
+    let node = vectorcraft_doc::NodeId(instance.as_u64().unwrap());
+    app.run("effect.apply", json!({"ids": [instance], "effect": "stylize.dropShadow"})).unwrap();
+    app.run("symbol.instance.selectPart", json!({"id": instance, "path": [0]})).unwrap();
+    let mut panel = Panel::new(app, show);
+    let effects = |panel: &Panel| panel.app().session.active().unwrap().doc.node(node).unwrap().appearance.effects.len();
+    let depth = undo_depth(&panel.app());
+
+    assert_eq!(effects(&panel), 1);
+    panel.click("Remove Effect");
+    assert_eq!((effects(&panel), undo_depth(&panel.app())), (1, depth), "a part cannot remove the whole instance’s effect");
+    assert!(!panel.enabled("Remove Effect"));
+    assert!(panel.shows("Appearance panel"), "Appearance remains available for inspection");
+
+    panel.app().run("select.set", json!({"ids": [instance]})).unwrap();
+    panel.frame();
+    assert!(panel.enabled("Remove Effect"));
+    panel.click("Remove Effect");
+    assert_eq!((effects(&panel), undo_depth(&panel.app())), (0, depth + 1));
 }
 
 /// A rectangle at 100, 100, 100 × 60 pt, selected, with `then` run on it, and the Transform
@@ -1173,6 +1691,19 @@ fn a_symbol_instance_turns_about_its_registration_point() {
     let bx = app.selection_box().unwrap();
     assert!((bx.angle - 45.0).abs() < 1e-6, "turned to {}", bx.angle);
     assert!(near(bx.reference_point(8), vectorcraft_geom::Point::new(200.0, 160.0)), "the registration point moved to {:?}", bx.reference_point(8));
+}
+
+/// With nothing selected the panel's heading is No Selection and "Document" appears once, as the
+/// Document section's title, not also as the heading above it.
+#[test]
+fn nothing_selected_shows_document_once() {
+    let mut app = VectorcraftApp::new(Session::new(), Default::default());
+    app.run("file.new", json!({"width": 200, "height": 100})).unwrap();
+    let mut panel = Panel::new(app, show);
+    panel.frame();
+    assert!(panel.shows("No Selection"));
+    let documents = panel.texts().iter().filter(|(text, _)| text == "Document").count();
+    assert_eq!(documents, 1, "\"Document\" is shown once");
 }
 
 /// Ruler guides selected on their own (a click on one) show a Guides heading and a Transform
@@ -1595,4 +2126,48 @@ fn type_quick_actions_show_text_commands_and_create_outlines() {
     assert!(crate::panel_docking::visible(&panel.app(), retype), "Retype shows the Retype panel");
     panel.click("Retype");
     assert!(crate::panel_docking::visible(&panel.app(), retype), "a second click leaves it shown");
+}
+
+#[test]
+fn canceled_property_corner_kind_keeps_the_selected_anchors_and_undo() {
+    use craft::ui::contract::Role;
+    use vectorcraft_doc::{LiveCorners, NodeId};
+    use vectorcraft_geom::shapes::CornerKind;
+
+    let mut app = new_app();
+    let id = app.run("shape.star", json!({"cx": 200, "cy": 150, "radius1": 80, "radius2": 40})).unwrap()["id"].as_u64().unwrap();
+    app.select_tool("directSelection");
+    app.run("select.anchors", json!({"id": id, "anchors": [[0, 2]], "mode": "set"})).unwrap();
+    let mut panel = Panel::new(app, show);
+    panel.room(egui::vec2(420.0, 920.0));
+    panel.type_into("Corner Radius", "6");
+    let original = panel.app().session.active().unwrap().doc.clone();
+    let original_corners = LiveCorners::of(original.node(NodeId(id)).unwrap()).unwrap();
+    assert_eq!(original_corners.radius(2), 6.0);
+    assert_eq!(original_corners.kind(2), CornerKind::Round);
+    let undo = undo_depth(&panel.app());
+
+    panel.click_role("Corner", Role::COMBO_BOX);
+    panel.key(Key::ArrowDown, Modifiers::NONE);
+    assert!(panel.app().session.active().unwrap().doc == original, "highlighting a kind leaves the star as it was");
+    panel.key(Key::Escape, Modifiers::NONE);
+    assert!(panel.app().session.active().unwrap().doc == original);
+    assert_eq!(undo_depth(&panel.app()), undo);
+
+    panel.click_role("Corner", Role::COMBO_BOX);
+    panel.key(Key::ArrowDown, Modifiers::NONE);
+    panel.key(Key::Enter, Modifiers::NONE);
+    {
+        let app = panel.app();
+        let doc = &app.session.active().unwrap().doc;
+        let corners = LiveCorners::of(doc.node(NodeId(id)).unwrap()).unwrap();
+        assert_eq!(corners.kind(2), CornerKind::ALL[1]);
+        for corner in [0, 1, 3, 4, 5, 6, 7, 8, 9] {
+            assert_eq!(corners.kind(corner), original_corners.kind(corner));
+        }
+        assert_eq!(corners.radius(2), 6.0);
+        assert_eq!(undo_depth(&app), undo + 1);
+    }
+    panel.app().run("edit.undo", json!({})).unwrap();
+    assert!(panel.app().session.active().unwrap().doc == original);
 }

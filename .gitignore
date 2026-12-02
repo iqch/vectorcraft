@@ -25,5 +25,9 @@ matisse
 /craft-i18n
 /*.zip
 
-/scripts/
+/scripts/build/
 /jstools/
+
+/.logs/
+
+/.log/
