@@ -31,3 +31,7 @@ matisse
 /.logs/
 
 /.log/
+
+# Local launch scripts.
+/run.cmd
+/run-remote.cmd
