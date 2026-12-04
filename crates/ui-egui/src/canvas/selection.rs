@@ -201,7 +201,9 @@ pub(super) fn outlines(app: &VectorcraftApp, st: &DocState) -> Vec<Outlined> {
         }
     } else {
         for id in &sel.objects {
-            if is_area_divider(st, *id) { continue; }
+            if is_area_divider(st, *id) {
+                continue;
+            }
             let Some(node) = st.doc.node(*id) else { continue };
             // Linked images and placed documents are also crossed from corner to corner.
             for path in [node_outline(node, &symbols, hides), linked_crosses(node, hides)] {
@@ -302,7 +304,9 @@ pub(super) fn anchors(app: &VectorcraftApp, st: &DocState, tool: &str, tool_poin
     let mut plain: Vec<(u64, Vec<KnotRef>)> = vec![];
     let mut segment: Option<(u64, KnotRef)> = None;
     for id in &sel.objects {
-        if is_area_divider(st, *id) { continue; }
+        if is_area_divider(st, *id) {
+            continue;
+        }
         let Some(node) = st.doc.node(*id) else { continue };
         let partial = sel.partial(*id);
         let color = c32(st.doc.layer_color(*id));

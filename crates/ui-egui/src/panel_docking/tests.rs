@@ -1261,7 +1261,7 @@ fn the_overflow_menu_of_a_docked_group_is_reached_and_used_from_the_keyboard() {
 /// in the window, and a click on each tab shows that panel.
 #[test]
 fn a_group_dragged_out_of_the_icon_column_floats_expanded_and_its_tabs_switch() {
-    for (icon, tabs) in [("stroke", ["gradient", "transparency", "stroke"]), ("transform", ["align", "pathfinder", "transform"])] {
+    for (icon, tabs) in [("stroke", &["gradient", "transparency", "stroke"][..]), ("transform", &["align", "pathfinder", "transform", "nurbs"][..])] {
         let mut h = Harness::new();
         h.click(h.icon(icon).expect("the icon column is drawn").center());
         h.frames(2);
@@ -1278,10 +1278,15 @@ fn a_group_dragged_out_of_the_icon_column_floats_expanded_and_its_tabs_switch() 
         h.frames(2);
         let layout = h.layout();
         let window = floating_window(&layout, icon).unwrap_or_else(|| panic!("{icon}: the group floats"));
-        assert_eq!(window_panels(window).len(), 3, "{icon}: the whole group floats");
+        assert_eq!(window_panels(window).len(), tabs.len(), "{icon}: the whole group floats");
         assert!(!window.column.iconic, "{icon}: the window is expanded");
         assert!(in_iconic_column(&layout, "swatches"), "{icon}: the icon column stays collapsed");
-        for panel in tabs {
+        // The local Transform group includes NURBS. Give the floating strip enough
+        // room for every tab; the narrow strip's overflow has its own keyboard tests.
+        let grip = pos2(window.rect.right() - 1.0, window.rect.center().y);
+        h.drag(grip, grip + vec2(300.0, 0.0));
+        h.frames(2);
+        for &panel in tabs {
             let tab = h.tab(panel).unwrap_or_else(|| panic!("{icon}: the {panel} tab is drawn"));
             h.click(tab.center());
             h.frames(1);

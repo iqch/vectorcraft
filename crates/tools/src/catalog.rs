@@ -108,7 +108,7 @@ pub const TOOL_GROUPS: &[&[ToolInfo]] = &[
     &[
         t("freeTransform", "Free Transform Tool", Some("E"), "tool-free-transform"),
         t("puppetWarp", "Puppet Warp Tool", None, "tool-puppet"),
-        t("poseEdit", "Edit Pose Tool", None, "tool-puppet"),
+        t("poseEdit", "Edit Pose Tool", None, "tool-pose"),
     ],
     &[
         t("shapeBuilder", "Shape Builder Tool", Some("Shift+M"), "tool-shape-builder"),

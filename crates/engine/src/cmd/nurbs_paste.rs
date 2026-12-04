@@ -277,8 +277,7 @@ mod tests {
         assert_eq!(curve.pastes()[0].curve, periodic);
         assert_eq!(info["pasted"][0]["closed"], json!(true));
         assert!(children.iter().all(|id| s.doc().unwrap().doc.node(*id).is_none()));
-        assert!(matches!(&s.doc().unwrap().doc.node(base).unwrap().kind,
-            NodeKind::Path { rule: vectorcraft_geom::FillRule::EvenOdd, .. }));
+        assert!(matches!(&s.doc().unwrap().doc.node(base).unwrap().kind, NodeKind::Path { rule: vectorcraft_geom::FillRule::EvenOdd, .. }));
         let saved = vectorcraft_format::save_file(&s.doc().unwrap().doc);
         let reopened = vectorcraft_format::load(&saved).unwrap();
         assert_eq!(source(reopened.node(base).unwrap()).unwrap().0, &curve);

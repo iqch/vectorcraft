@@ -595,7 +595,10 @@ fn main() -> std::process::ExitCode {
     log_startup(nightly);
     let remote_config = match vectorcraft_ui_egui::remote_session::Config::from_env() {
         Ok(config) => config,
-        Err(e) => { eprintln!("vectorcraft remote session: {e}"); return std::process::ExitCode::FAILURE; }
+        Err(e) => {
+            eprintln!("vectorcraft remote session: {e}");
+            return std::process::ExitCode::FAILURE;
+        }
     };
     if remote_config.is_some() {
         if nightly || control_port.is_some() {
@@ -1031,19 +1034,21 @@ fn main() -> std::process::ExitCode {
                 // Keep a single owner for the shared framework listener, including dynamically started endpoints.
                 if !nightly && remote_config.is_none() {
                     app.services.control_start = Some(Box::new(|port, ctx| {
-                        let mut given = ControlOptions::default();
-                        given.port = Some(port);
+                        let mut given = ControlOptions { port: Some(port), ..Default::default() };
                         given.sources.port = Some(craft::automation::args::Source::Flag);
                         let options = ControlOptions::resolve(given, &EnvNames::for_app("VECTORCRAFT")).map_err(|e| e.to_string())?;
                         let token = options.server_token().map_err(|e| e.to_string())?;
                         let notice = options.token_notice(&token);
-                        let (requests, listener) = server::listen(port, token, craft::ui::runtime::windows::WindowHost::of(&ctx)).map_err(|e| e.to_string())?;
+                        let (requests, listener) =
+                            server::listen(port, token, craft::ui::runtime::windows::WindowHost::of(&ctx)).map_err(|e| e.to_string())?;
                         eprintln!("{notice}");
                         Ok(vectorcraft_ui_egui::ControlEndpoint { port, requests, listener })
                     }));
                 }
                 app = app.with_automation_roots(roots.clone());
-                if let Some(roots) = &roots { file_access::confine_process(roots.clone()); }
+                if let Some(roots) = &roots {
+                    file_access::confine_process(roots.clone());
+                }
                 if let Some(config) = remote_config {
                     app.start_remote_session(config, &cc.egui_ctx).map_err(std::io::Error::other)?;
                 }

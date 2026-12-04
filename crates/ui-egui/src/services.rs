@@ -6,6 +6,9 @@ use super::{Arc, Mutex, background, place, print};
 pub type CheckApplicationFn = Box<dyn Fn(&str) -> Result<(), String>>;
 pub type OpenApplicationFn = Box<dyn FnMut(&str, &str) -> Result<bool, String>>;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub type ControlStartFn = Box<dyn FnMut(u16, egui::Context) -> Result<ControlEndpoint, String>>;
+
 pub type ReadFn = Box<dyn Fn(&str) -> Result<Vec<u8>, String>>;
 
 /// The first `max` bytes of the file at a path (all of it when it is shorter); the rest of the file
@@ -54,7 +57,7 @@ pub type OpenInFn = Box<dyn FnMut(&str) -> Result<bool, String>>;
 pub struct Services {
     pub main_window_id: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
-    pub control_start: Option<Box<dyn FnMut(u16, egui::Context) -> Result<ControlEndpoint, String>>>,
+    pub control_start: Option<ControlStartFn>,
     /// The system clipboard (desktop). Without it (tests, the web before its host sets one) copies
     /// stay inside the app.
     pub clipboard: Option<Box<dyn ClipboardBackend>>,

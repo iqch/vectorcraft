@@ -160,7 +160,10 @@ fn start(
     current: Option<PickGuard>,
     then: impl FnOnce(&mut VectorcraftApp, Picked) -> Result<Value, String> + 'static,
 ) -> Value {
-    if app.is_remote_session() { app.status("Native file dialogs are disabled in a remote UI session"); return Value::Null; }
+    if app.is_remote_session() {
+        app.status("Native file dialogs are disabled in a remote UI session");
+        return Value::Null;
+    }
     let Some(host) = app.ui_ctx.as_ref().and_then(Host::try_of_ctx) else { return Value::Null };
     let ticket = ask(host.files());
     let doc = match owner {

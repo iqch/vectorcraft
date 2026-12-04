@@ -93,10 +93,10 @@ pub(super) fn remove(doc: &mut Document, roots: &[NodeId]) -> super::Result<()> 
         if !candidates.insert(id) {
             continue;
         }
-        if let Some(node) = doc.node(id) {
-            if let Some(children) = node.children() {
-                queue.extend(children.iter().map(|n| n.id));
-            }
+        if let Some(node) = doc.node(id)
+            && let Some(children) = node.children()
+        {
+            queue.extend(children.iter().map(|n| n.id));
         }
         if let Some(refs) = graph.get(&id) {
             queue.extend(refs);
@@ -120,10 +120,10 @@ pub(super) fn remove(doc: &mut Document, roots: &[NodeId]) -> super::Result<()> 
         if !candidates.contains(&id) || explicit.contains(&id) || !kept.insert(id) {
             continue;
         }
-        if let Some(node) = doc.node(id) {
-            if let Some(children) = node.children() {
-                preserve.extend(children.iter().map(|n| n.id));
-            }
+        if let Some(node) = doc.node(id)
+            && let Some(children) = node.children()
+        {
+            preserve.extend(children.iter().map(|n| n.id));
         }
         if let Some(refs) = graph.get(&id) {
             preserve.extend(refs);

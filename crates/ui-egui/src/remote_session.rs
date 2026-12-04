@@ -11,8 +11,8 @@ use crate::{
     VectorcraftApp,
     control::{self},
 };
-use serde_json::{Value, json};
 use craft::automation::Reply as Outcome;
+use serde_json::{Value, json};
 use std::sync::{atomic::AtomicU8, mpsc::Sender};
 
 #[cfg(test)]
@@ -64,7 +64,6 @@ impl RemoteRequest {
     }
 }
 
-
 const FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 /// Owns the result of one root viewport screenshot. The backend callback retains only a
@@ -81,7 +80,8 @@ impl CaptureSlot {
         let callback = egui::ScreenshotCallback::new(move |image| {
             let Some(slot) = weak.upgrade() else { return };
             let result = if image.pixels.len().checked_mul(4).is_some_and(|n| n <= FRAME_BYTES)
-                && image.size[0].checked_mul(image.size[1]) == Some(image.pixels.len()) {
+                && image.size[0].checked_mul(image.size[1]) == Some(image.pixels.len())
+            {
                 Ok(image)
             } else {
                 Err("Invalid or oversized screenshot")
@@ -416,11 +416,15 @@ impl VectorcraftApp {
     pub(crate) fn drain_remote_requests(&mut self, ctx: &egui::Context) {
         for _ in 0..256 {
             let Some(req) = self.remote_rx.as_ref().and_then(|rx| rx.try_recv().ok()) else { break };
-            if !req.claim() { continue; }
+            if !req.claim() {
+                continue;
+            }
             let roots = self.automation_roots.clone();
-            let reply = vectorcraft_engine::file_access::confine(roots.as_ref(), || vectorcraft_engine::guard::catch_panic(|| {
-                handle(self, ctx, &req).unwrap_or_else(|| control::input::handle(self, ctx, &req.method, &req.params))
-            }));
+            let reply = vectorcraft_engine::file_access::confine(roots.as_ref(), || {
+                vectorcraft_engine::guard::catch_panic(|| {
+                    handle(self, ctx, &req).unwrap_or_else(|| control::input::handle(self, ctx, &req.method, &req.params))
+                })
+            });
             let answer = match reply {
                 Ok(Outcome::Done(value)) => value,
                 Ok(_) => json!({"ok":false,"error":"Unsupported deferred remote reply"}),

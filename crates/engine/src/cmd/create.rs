@@ -14,6 +14,8 @@ use crate::EngineError;
 
 #[path = "nurbs_debris.rs"]
 mod debriscmd;
+#[path = "nurbs_json.rs"]
+mod jsoncmd;
 #[path = "nurbs_paste.rs"]
 mod pastecmd;
 #[path = "nurbs_region.rs"]
@@ -21,6 +23,16 @@ mod regioncmd;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
+        cmd!(query "nurbs.exportJSON", "Export NURBS JSON", [], None, "{id?: object id} -> {json: standard Craft NURBS CurveFile text}", has_doc, jsoncmd::export),
+        cmd!(
+            "nurbs.importJSON",
+            "Load NURBS from JSON",
+            [],
+            None,
+            "{json: standard Craft NURBS CurveFile text} -> {id,objects}; adds editable objects in one Undo step",
+            has_doc,
+            jsoncmd::import
+        ),
         cmd!(
             "nurbs.debris.phase.fix",
             "Fix Interpolated Debris Phase",
@@ -233,7 +245,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             curvature_circle
         ),
-        cmd!("shape.line", "Line Segment", [], None, "{name?: string, x1, y1, x2, y2, fill?: bool (Fill Line: the current fill, else none)} → {id}", has_doc, line),
+        cmd!(
+            "shape.line",
+            "Line Segment",
+            [],
+            None,
+            "{name?: string, x1, y1, x2, y2, fill?: bool (Fill Line: the current fill, else none)} → {id}",
+            has_doc,
+            line
+        ),
         cmd!(
             "shape.spiral",
             "Spiral",

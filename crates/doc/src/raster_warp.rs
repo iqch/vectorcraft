@@ -1,7 +1,7 @@
 //! A raster mesh is sampled once per output pixel: adjacent triangles never composite alpha.
 use crate::{ImageBlob, ImageObject, Node, NodeKind};
 use std::{io::Cursor, sync::Arc};
-use vectorcraft_geom::{Affine, Point, Rect};
+use vectorcraft_geom::{Affine, PathData, Point, Rect, SubPath};
 const MAX_SIDE: u32 = 2048;
 fn affine(s: [Point; 3], d: [Point; 3]) -> Option<Affine> {
     let basis = |p: [Point; 3]| Affine::new([p[1].x - p[0].x, p[1].y - p[0].y, p[2].x - p[0].x, p[2].y - p[0].y, p[0].x, p[0].y]);
@@ -12,7 +12,11 @@ fn affine(s: [Point; 3], d: [Point; 3]) -> Option<Affine> {
     let a = basis(d) * b.inverse();
     a.is_finite().then_some(a)
 }
-pub(crate) fn image(n: &Node, im: &ImageObject, blob: Option<&ImageBlob>, map: &dyn Fn(Point) -> Point, cells: usize) -> Option<Node> {
+pub(crate) fn image(n: &Node, im: &ImageObject, blob: Option<&ImageBlob>, map: &dyn Fn(Point) -> Point, cells: usize, masked: bool) -> Option<Node> {
+    // Keep an existing authored opacity mask intact through the upstream mesh path.
+    if masked && n.extras().mask.is_some() {
+        return None;
+    }
     let (pw, ph) = (im.width as f64, im.height as f64);
     if pw <= 0.0 || ph <= 0.0 {
         return None;
@@ -28,7 +32,7 @@ pub(crate) fn image(n: &Node, im: &ImageObject, blob: Option<&ImageBlob>, map: &
     }) {
         let mut out = n.clone();
         out.kind = NodeKind::Image(Box::new(ImageObject { xf, ..im.clone() }));
-        return Some(out);
+        return finish(out, masked);
     }
     let blob = blob?;
     // Preserve CMYK ink data through the existing vector clip expansion.
@@ -108,6 +112,26 @@ pub(crate) fn image(n: &Node, im: &ImageObject, blob: Option<&ImageBlob>, map: &
     let xf = Affine::translate((bounds.x0, bounds.y0)) * Affine::scale_non_uniform(bounds.width() / width as f64, bounds.height() / height as f64);
     let mut out = n.clone();
     out.kind = NodeKind::Image(Box::new(ImageObject { key, width, height, xf, link: None, pixels: Some(Arc::new(pixels)), ..im.clone() }));
+    finish(out, masked)
+}
+
+/// Shape coverage lives in the baked raster's alpha. Transparency mode also
+/// keeps an explicit white opacity mask over its bounds, without applying
+/// the source alpha twice or creating overlapping image fragments.
+fn finish(mut out: Node, masked: bool) -> Option<Node> {
+    if masked {
+        let bounds = out.geometric_bounds()?;
+        let shape = PathData::single(SubPath::polyline(
+            &[Point::new(bounds.x0, bounds.y0), Point::new(bounds.x1, bounds.y0), Point::new(bounds.x1, bounds.y1), Point::new(bounds.x0, bounds.y1)],
+            true,
+        ));
+        let white = Node::path(
+            out.id,
+            shape,
+            crate::Appearance::basic(vectorcraft_color::Paint::solid(vectorcraft_color::Color::WHITE), vectorcraft_color::Paint::None, 0.0),
+        );
+        out = out.with_mask(Some(Box::new(crate::OpacityMask::new(white, true))));
+    }
     Some(out)
 }
 fn sample(im: &image::RgbaImage, p: Point) -> [u8; 4] {

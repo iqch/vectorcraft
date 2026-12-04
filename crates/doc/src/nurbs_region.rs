@@ -1,16 +1,18 @@
 //! Linked distance-based fills between two periodic NURBS curves.
 //! Source geometry remains in document coordinates. The ordinary path and opacity
 //! mask are derived together, so native save, standard paints and exports agree.
-use crate::{Appearance, Document, ImageBlob, ImageObject, LiveShape, Node, NodeId, NodeKind, OpacityMask};
-use std::{io::Cursor, sync::Arc};
-pub use craft_nurbs::region::{Field, Region};
 #[cfg(test)]
 use crate::nurbs_color::Profile;
+use crate::{Appearance, Document, ImageBlob, ImageObject, LiveShape, Node, NodeId, NodeKind, OpacityMask};
+pub use craft_nurbs::region::{Field, Region};
+use std::{io::Cursor, sync::Arc};
 #[cfg(test)]
 use vectorcraft_geom::Point;
 
 impl craft_nurbs::region::Sources for Document {
-    fn periodic_curve(&self, id: NodeId) -> Option<(&vectorcraft_geom::nurbs::NurbsPath, Affine)> { source(self, id) }
+    fn periodic_curve(&self, id: NodeId) -> Option<(&vectorcraft_geom::nurbs::NurbsPath, Affine)> {
+        source(self, id)
+    }
 }
 
 use vectorcraft_color::{Color, Paint};

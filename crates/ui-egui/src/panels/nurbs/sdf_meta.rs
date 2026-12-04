@@ -100,9 +100,13 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
     if selected != vec![id] {
         choose_owner = ui.button("Select Composition").clicked();
     }
-    egui::ComboBox::from_id_salt("sdf-meta-method").selected_text(draft.method.label()).show_ui(ui, |ui| {
-        ui.selectable_value(&mut draft.method, vectorcraft_doc::sdf_meta::Method::Pixar, "Pixar / RiBlobby");
-    });
+    crate::extension_widgets::select_value(
+        ui,
+        "sdf-meta-method",
+        "Method",
+        &mut draft.method,
+        &[(vectorcraft_doc::sdf_meta::Method::Pixar, "Pixar / RiBlobby".to_owned())],
+    );
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label("Influence Radius");

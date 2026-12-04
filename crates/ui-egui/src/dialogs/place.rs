@@ -145,11 +145,7 @@ impl StackDialog for PlaceDialog {
                         let tip = if key == "link" { link_tip(documents, others) } else { tl!(tip).to_string() };
                         let can_edit = enabled(key, files, options, replace_enabled);
                         if let Some(flag) = options.flag(key) {
-                            Checkbox::new(Bind::bound(flag))
-                                .label(tl!(label).to_string())
-                                .tooltip(tip)
-                                .enabled(can_edit)
-                                .show(ui);
+                            Checkbox::new(Bind::bound(flag)).label(tl!(label).to_string()).tooltip(tip).enabled(can_edit).show(ui);
                         }
                     }
                 });
@@ -172,9 +168,13 @@ fn enabled(key: &str, files: &[Value], options: &PlaceOptions, replace_enabled: 
     match key {
         "replace" => replace_enabled,
         "fit" | "clip" => files.len() == 1 && !options.replace && !options.template,
-        "findPeople" => !cfg!(target_arch = "wasm32") && !options.template && files.iter().any(|f| {
-            f.get("path").or_else(|| f.get("name")).and_then(Value::as_str).and_then(fileio::format_for_name).is_some_and(|f| f.raster)
-        }),
+        "findPeople" => {
+            !cfg!(target_arch = "wasm32")
+                && !options.template
+                && files.iter().any(|f| {
+                    f.get("path").or_else(|| f.get("name")).and_then(Value::as_str).and_then(fileio::format_for_name).is_some_and(|f| f.raster)
+                })
+        }
         _ => true,
     }
 }

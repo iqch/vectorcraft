@@ -34,8 +34,7 @@ thread_local! { static REPL: RefCell<Repl> = RefCell::new(Repl::default()); }
 
 pub(super) fn new_namespace(py: Python<'_>) -> PyResult<Py<PyDict>> {
     let globals = PyDict::new(py);
-    let code = std::ffi::CString::new(include_str!("repl.py"))
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let code = std::ffi::CString::new(include_str!("repl.py")).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     py.run(&code, Some(&globals), None)?;
     Ok(globals.unbind())
 }
@@ -129,7 +128,10 @@ pub(super) fn tick(app: &mut VectorcraftApp, ctx: &egui::Context) {
                 }
             };
             let globals = namespace.bind(py);
-            let name = match &action { Action::Push(_) => "_push", Action::Reset => "_reset" };
+            let name = match &action {
+                Action::Push(_) => "_push",
+                Action::Reset => "_reset",
+            };
             let function = globals.get_item(name)?.ok_or_else(|| pyo3::exceptions::PyRuntimeError::new_err("Missing console helper"))?;
             match &action {
                 Action::Push(source) => function.call1((source.as_str(),))?.extract(),
@@ -175,8 +177,12 @@ pub(super) fn show(ctx: &egui::Context, ready: bool) {
             return;
         }
         let mut open = r.open;
-        egui::Window::new("Python Console").id(egui::Id::unique("vectorcraft-python-console"))
-            .open(&mut open).default_size([740.0, 420.0]).min_width(260.0).min_height(200.0)
+        egui::Window::new("Python Console")
+            .id(egui::Id::unique("vectorcraft-python-console"))
+            .open(&mut open)
+            .default_size([740.0, 420.0])
+            .min_width(260.0)
+            .min_height(200.0)
             .show(ctx, |ui| {
                 draw(ui, &mut r, ready);
             });
@@ -201,8 +207,11 @@ fn draw(ui: &mut egui::Ui, r: &mut Repl, ready: bool) {
         return;
     }
     let free = ui.available_height().max(130.0);
-    egui::ScrollArea::vertical().id_salt("vectorcraft-repl-output").auto_shrink([false, false])
-        .max_height((free * 0.37).clamp(55.0, (free - 85.0).max(55.0))).stick_to_bottom(true)
+    egui::ScrollArea::vertical()
+        .id_salt("vectorcraft-repl-output")
+        .auto_shrink([false, false])
+        .max_height((free * 0.37).clamp(55.0, (free - 85.0).max(55.0)))
+        .stick_to_bottom(true)
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             for job in console_ansi::layout_lines(&r.output) {
@@ -211,17 +220,27 @@ fn draw(ui: &mut egui::Ui, r: &mut Repl, ready: bool) {
         });
     let prompt = if r.continuation { "... " } else { ">>> " };
     let editor_height = (ui.available_height() - 5.0).max(70.0);
-    let response = ui.horizontal_top(|ui| {
-        ui.vertical(|ui| {
-            ui.add_space(11.0);
-            ui.label(egui::RichText::new(prompt).monospace().color(egui::Color32::from_rgb(118, 170, 255)));
-        });
-        let width = ui.available_width().max(80.0);
-        ui.add_sized([width, editor_height], egui::TextEdit::multiline(&mut r.input)
-            .id_salt("vectorcraft-repl-input").font(egui::TextStyle::Monospace).desired_rows(8)
-            .desired_width(width).return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter))
-            .char_limit(INPUT_LIMIT).lock_focus(true).hint_text("vectorcraft / vc — Python code"))
-    }).inner;
+    let response = ui
+        .horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.add_space(11.0);
+                ui.label(egui::RichText::new(prompt).monospace().color(egui::Color32::from_rgb(118, 170, 255)));
+            });
+            let width = ui.available_width().max(80.0);
+            ui.add_sized(
+                [width, editor_height],
+                egui::TextEdit::multiline(&mut r.input)
+                    .id_salt("vectorcraft-repl-input")
+                    .font(egui::TextStyle::Monospace)
+                    .desired_rows(8)
+                    .desired_width(width)
+                    .return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter))
+                    .char_limit(INPUT_LIMIT)
+                    .lock_focus(true)
+                    .hint_text("vectorcraft / vc — Python code"),
+            )
+        })
+        .inner;
     handle_input(ui, r, &response);
 }
 
@@ -232,13 +251,15 @@ fn handle_input(ui: &egui::Ui, r: &mut Repl, response: &egui::Response) {
     }
     let focused = response.has_focus();
     let active = focused || response.lost_focus();
-    let (submit, up, down, cancel, clear) = ui.input(|i| (
-        active && i.key_pressed(egui::Key::Enter) && !i.modifiers.shift && !i.modifiers.command && !i.modifiers.alt,
-        focused && i.key_pressed(egui::Key::ArrowUp) && !r.input.contains('\n'),
-        focused && i.key_pressed(egui::Key::ArrowDown) && !r.input.contains('\n'),
-        active && i.key_pressed(egui::Key::Escape),
-        focused && i.modifiers.command && i.key_pressed(egui::Key::L),
-    ));
+    let (submit, up, down, cancel, clear) = ui.input(|i| {
+        (
+            active && i.key_pressed(egui::Key::Enter) && !i.modifiers.shift && !i.modifiers.command && !i.modifiers.alt,
+            focused && i.key_pressed(egui::Key::ArrowUp) && !r.input.contains('\n'),
+            focused && i.key_pressed(egui::Key::ArrowDown) && !r.input.contains('\n'),
+            active && i.key_pressed(egui::Key::Escape),
+            focused && i.modifiers.command && i.key_pressed(egui::Key::L),
+        )
+    });
     if response.changed() {
         r.history_index = None;
     }

@@ -202,45 +202,6 @@ pub(crate) fn route(ctx: &egui::Context, double_click: bool) {
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn qt_focused_keys_and_text_do_not_reach_root_shortcuts() {
-        let ctx = egui::Context::default();
-        RUNTIME.with(|r| *r.borrow_mut() = Runtime { focus: Some(7), ..Default::default() });
-        ctx.input_mut(|i| {
-            i.events = vec![
-                Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::CTRL },
-                Event::Text("test".into()),
-            ];
-            i.keys_down.insert(egui::Key::A);
-            i.modifiers = egui::Modifiers::CTRL;
-        });
-        route(&ctx, false);
-        assert!(ctx.input(|i| i.events.is_empty() && i.keys_down.is_empty() && i.modifiers == egui::Modifiers::NONE));
-        RUNTIME.with(|r| {
-            let r = r.borrow();
-            assert_eq!(r.commands.len(), 2);
-            assert_eq!(r.commands[0]["window"], 7);
-            assert_eq!(r.commands[0]["modifiers"]["ctrl"], true);
-            assert_eq!(r.commands[1]["text"], "test");
-        });
-        RUNTIME.with(|r| *r.borrow_mut() = Runtime::default());
-    }
-
-    #[test]
-    fn overload_replaces_backlog_with_release_and_drops_focus() {
-        let mut r = Runtime { focus: Some(1), capture: Some(1), buttons: 1, ..Default::default() };
-        r.push(json!({"type":"text","text":"x".repeat(262145)}));
-        assert_eq!(r.commands, vec![json!({"type":"reset"})]);
-        assert_eq!(r.focus, None);
-        assert_eq!(r.capture, None);
-        assert_eq!(r.buttons, 0);
-    }
-}
-
 /// Called inside Python's existing with_session scope, after its regular Qt pump.
 pub(super) fn tick(ctx: &egui::Context) {
     let work = RUNTIME.with(|cell| {
@@ -362,4 +323,43 @@ pub(crate) fn show(ctx: &egui::Context) {
             r.push(action);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qt_focused_keys_and_text_do_not_reach_root_shortcuts() {
+        let ctx = egui::Context::default();
+        RUNTIME.with(|r| *r.borrow_mut() = Runtime { focus: Some(7), ..Default::default() });
+        ctx.input_mut(|i| {
+            i.events = vec![
+                Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::CTRL },
+                Event::Text("test".into()),
+            ];
+            i.keys_down.insert(egui::Key::A);
+            i.modifiers = egui::Modifiers::CTRL;
+        });
+        route(&ctx, false);
+        assert!(ctx.input(|i| i.events.is_empty() && i.keys_down.is_empty() && i.modifiers == egui::Modifiers::NONE));
+        RUNTIME.with(|r| {
+            let r = r.borrow();
+            assert_eq!(r.commands.len(), 2);
+            assert_eq!(r.commands[0]["window"], 7);
+            assert_eq!(r.commands[0]["modifiers"]["ctrl"], true);
+            assert_eq!(r.commands[1]["text"], "test");
+        });
+        RUNTIME.with(|r| *r.borrow_mut() = Runtime::default());
+    }
+
+    #[test]
+    fn overload_replaces_backlog_with_release_and_drops_focus() {
+        let mut r = Runtime { focus: Some(1), capture: Some(1), buttons: 1, ..Default::default() };
+        r.push(json!({"type":"text","text":"x".repeat(262145)}));
+        assert_eq!(r.commands, vec![json!({"type":"reset"})]);
+        assert_eq!(r.focus, None);
+        assert_eq!(r.capture, None);
+        assert_eq!(r.buttons, 0);
+    }
 }

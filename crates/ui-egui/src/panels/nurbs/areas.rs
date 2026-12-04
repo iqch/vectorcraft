@@ -581,11 +581,13 @@ fn transparency(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, owner:
     ui.push_id(("area-transparency", area.unwrap_or(owner).0), |ui| {
         let changed = ui.add(egui::Slider::new(&mut opacity, 0.0..=100.0).text("Opacity %")).changed();
         if area.is_some() {
-            egui::ComboBox::from_id_salt("blend").selected_text(blend.label()).show_ui(ui, |ui| {
-                for mode in vectorcraft_color::BlendMode::ALL {
-                    ui.selectable_value(&mut blend, mode, mode.label());
-                }
-            });
+            crate::extension_widgets::select_value(
+                ui,
+                "blend",
+                "Blend",
+                &mut blend,
+                &vectorcraft_color::BlendMode::ALL.into_iter().map(|mode| (mode, mode.label().to_owned())).collect::<Vec<_>>(),
+            );
         }
         if changed || blend != before {
             live(app, state, "nurbs.areas.appearance", json!({"id":owner.0,"area":area.map(|id|id.0),"opacity":opacity,"blend":blend}));
@@ -773,29 +775,41 @@ fn raster_controls(app: &mut VectorcraftApp, ui: &mut Ui, state: &mut State, id:
                 .inner;
             restore = ui
                 .push_id("raster-restore", |ui| {
-                    crate::extension_widgets::icon_button_enabled(ui, "scaling", "Apply Image / Restore Placement", false, state.image.is_some(), 26.0)
-                        .clicked()
+                    crate::extension_widgets::icon_button_enabled(
+                        ui,
+                        "scaling",
+                        "Apply Image / Restore Placement",
+                        false,
+                        state.image.is_some(),
+                        26.0,
+                    )
+                    .clicked()
                 })
                 .inner;
-            remove = ui.push_id("raster-remove", |ui| crate::extension_widgets::icon_button(ui, "trash-2", "Remove Image Fill", false, 26.0).clicked()).inner;
+            remove = ui
+                .push_id("raster-remove", |ui| crate::extension_widgets::icon_button(ui, "trash-2", "Remove Image Fill", false, 26.0).clicked())
+                .inner;
         }
-        egui::ComboBox::from_id_salt((KEY, "image"))
-            .selected_text(
-                state
-                    .image
-                    .and_then(|id| images.iter().find(|v| v.0 == id))
-                    .map(|v| v.1.clone())
-                    .unwrap_or_else(|| "Place an image in the document".into()),
-            )
-            .show_ui(ui, |ui| {
-                load = ui.selectable_label(false, "Load Image from Disk…").clicked();
-                ui.separator();
-                for (id, label, _) in &images {
-                    picked |= ui.selectable_value(&mut state.image, Some(*id), label).changed();
+        {
+            use craft::ui::contract::Entry;
+            let mut entries = vec![Entry::new(0usize, tl!("Load Image from Disk")).stepped(false), Entry::separator()];
+            entries.extend(images.iter().enumerate().map(|(i, (_, name, _))| Entry::new(i + 1, name.clone())));
+            let current = state.image.and_then(|id| images.iter().position(|v| v.0 == id)).map_or(usize::MAX, |i| i + 1);
+            if current == usize::MAX {
+                entries.push(Entry::new(current, tl!("Place an image in the document")).enabled(false));
+            }
+            let (response, chosen) = crate::extension_widgets::choice(ui, (KEY, "image"), tl!("Image"), current, &entries);
+            if let Some(chosen) = chosen {
+                if chosen == 0 {
+                    load = true;
+                } else if let Some((id, _, _)) = images.get(chosen - 1) {
+                    picked |= state.image != Some(*id);
+                    state.image = Some(*id);
                 }
-            })
-            .response
-            .labelled_by(image_label.id);
+            }
+            response
+        }
+        .labelled_by(image_label.id);
     });
     if load {
         run(app, state, "nurbs.areas.loadRaster", json!({"id":id.0,"areas":targets}));

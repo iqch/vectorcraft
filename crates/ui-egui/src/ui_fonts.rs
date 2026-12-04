@@ -11,6 +11,14 @@ use craft::ui::fonts::{Family, I18nScripts, SEMIBOLD, UiFonts};
 pub fn ui_fonts() -> UiFonts<'static> {
     let fonts =
         UiFonts::new(&I18nScripts).craft_faces(vectorcraft_text::CRAFT_FONTS).family(Family::monospace()).family(Family::named(SEMIBOLD).weight(600));
+    #[cfg(test)]
+    let fonts = {
+        // Headless tests cannot wait for platform emoji discovery. egui's diagnostics
+        // also use emoji; use the framework's bundled face without relaxing glyph checks.
+        let mut emoji = craft::ui::fonts::Emoji::default();
+        emoji.monochrome = craft::ui::fonts::noto_emoji();
+        fonts.emoji(emoji)
+    };
     #[cfg(not(target_arch = "wasm32"))]
     {
         fonts.on_demand(Arc::new(craft::ui::fonts::SystemCandidates))

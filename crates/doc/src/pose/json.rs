@@ -1,4 +1,4 @@
-use super::*;
+use super::{COCO, Joint, Point, Pose, Schema};
 use serde_json::{Value, json};
 
 pub fn import(value: &Value) -> Result<Vec<Pose>, String> {
@@ -23,7 +23,9 @@ pub fn import(value: &Value) -> Result<Vec<Pose>, String> {
             let read = |key: &str| -> Result<Vec<Joint>, String> {
                 let Some(value) = person.get(key) else { return Ok(vec![]) };
                 let flat = value.as_array().filter(|a| a.len() <= 210 && a.len() % 3 == 0).ok_or_else(|| format!("invalid {key}"))?;
-                flat.chunks_exact(3)
+                flat.as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|a| {
                         let x = a[0].as_f64().ok_or("invalid x")?;
                         let y = a[1].as_f64().ok_or("invalid y")?;

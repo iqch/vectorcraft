@@ -184,7 +184,9 @@ fn affine_between(s: [Point; 3], d: [Point; 3]) -> Option<Affine> {
 /// options say).
 fn warp_image(n: &Node, im: &ImageObject, w: &Warper) -> Node {
     let blob = im.pixels.as_deref().or_else(|| w.hooks.symbols.and_then(|doc| doc.image_blob(im)));
-    if let Some(image) = crate::raster_warp::image(n, im, blob, w.f, w.cells) {
+    if w.options.anti_alias
+        && let Some(image) = crate::raster_warp::image(n, im, blob, w.f, w.cells, w.options.preserve_shape == PreserveShape::Transparency)
+    {
         return image;
     }
     let k = w.cells.max(1);

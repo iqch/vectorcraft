@@ -262,7 +262,9 @@ mod native {
         let (bytes, source) = if let Some(bytes) = file_bytes {
             (bytes, None)
         } else if app.pose_extract_rt.from_file && source_id.is_none() {
-            if app.automation_asked() { return Err("File picking is unavailable to automation".into()); }
+            if app.automation_asked() {
+                return Err("File picking is unavailable to automation".into());
+            }
             let request = PickRequest::open("pose").filter("Raster", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"]);
             return Ok(crate::file_asks::ask(app, request, crate::file_asks::Owner::Document, move |app, picked| {
                 let Some(path) = picked.first_path() else { return Ok(json!({"cancelled":true})) };
@@ -424,35 +426,38 @@ mod native {
                         ui.radio_value(&mut rt.from_file, false, "Selected Image");
                         ui.radio_value(&mut rt.from_file, true, "File from Disk");
                     });
-                    egui::ComboBox::from_id_salt("pose-extractor")
-                        .selected_text(rt.models.get(rt.selected).map_or("Choose a Model", |m| m.name.as_str()))
-                        .show_ui(ui, |ui| {
-                            for (i, m) in rt.models.iter().enumerate().filter(|(_, m)| !m.detector) {
-                                ui.selectable_value(
-                                    &mut rt.selected,
-                                    i,
-                                    format!("{} ({})", m.name, if m.whole_body { "body, face, hands" } else { "body" }),
-                                );
-                            }
-                        });
+                    crate::extension_widgets::select_value(
+                        ui,
+                        "pose-extractor",
+                        "Choose a Model",
+                        &mut rt.selected,
+                        &rt.models
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, m)| !m.detector)
+                            .map(|(i, m)| (i, format!("{} ({})", m.name, if m.whole_body { "body, face, hands" } else { "body" })))
+                            .collect::<Vec<_>>(),
+                    );
                     ui.checkbox(&mut rt.whole_image, "Single Person in Entire Image (No Detector)");
                     ui.add_enabled_ui(!rt.whole_image, |ui| {
-                        egui::ComboBox::from_id_salt("pose-detector")
-                            .selected_text(rt.models.get(rt.detector).filter(|m| m.detector).map_or("Detector Not Found", |m| m.name.as_str()))
-                            .show_ui(ui, |ui| {
-                                for (i, m) in rt.models.iter().enumerate().filter(|(_, m)| m.detector) {
-                                    ui.selectable_value(&mut rt.detector, i, &m.name);
-                                }
-                            });
+                        crate::extension_widgets::select_value(
+                            ui,
+                            "pose-detector",
+                            "Detector",
+                            &mut rt.detector,
+                            &rt.models.iter().enumerate().filter(|(_, m)| m.detector).map(|(i, m)| (i, m.name.clone())).collect::<Vec<_>>(),
+                        );
                         ui.add(egui::Slider::new(&mut rt.threshold, 0.05..=0.95).text("Detector Threshold"));
                     });
                     ui.horizontal(|ui| {
                         ui.label("Device");
-                        egui::ComboBox::from_id_salt("pose-device").selected_text(&rt.device).show_ui(ui, |ui| {
-                            for device in ["cpu", "cuda", "directml"] {
-                                ui.selectable_value(&mut rt.device, device.into(), device);
-                            }
-                        });
+                        crate::extension_widgets::select_value(
+                            ui,
+                            "pose-device",
+                            "Device",
+                            &mut rt.device,
+                            &["cpu", "cuda", "directml"].into_iter().map(|id| (id.to_owned(), id.to_owned())).collect::<Vec<_>>(),
+                        );
                         ui.add(egui::DragValue::new(&mut rt.threads).range(1..=64).prefix("Threads "));
                     });
                     ui.horizontal(|ui| {
@@ -467,20 +472,16 @@ mod native {
                 ui.label(&rt.message);
             });
         app.pose_extract_rt.open = open;
-        if refresh {
-            if let Err(e) = load(&mut app.pose_extract_rt) {
-                app.pose_extract_rt.message = e;
-            }
+        if refresh && let Err(e) = load(&mut app.pose_extract_rt) {
+            app.pose_extract_rt.message = e;
         }
         if cancel {
             app.pose_extract_rt.job = None;
             app.pose_extract_rt.queued.clear();
             app.pose_extract_rt.message = "Processing canceled".into();
         }
-        if run {
-            if let Err(e) = start(app) {
-                app.pose_extract_rt.message = e;
-            }
+        if run && let Err(e) = start(app) {
+            app.pose_extract_rt.message = e;
         }
     }
 

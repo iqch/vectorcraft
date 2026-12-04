@@ -1049,16 +1049,17 @@ impl StackDialog for ScriptPrint {
     /// is not the dialog's default: Enter never prints, also on the focused button.
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<PrintAnswer>> {
         let now = ui.input(|i| i.time);
-        // A focused button takes Enter as a click: an Enter held, or pressed in this pass and let go in it too, refuses Print.
-        let pressed = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, .. });
-        let enter = keys::held(ui.ctx()).contains(&Key::Enter) || ui.input(|i| i.raw.events.iter().any(pressed));
+        // Keyboard buttons can activate on release as well as press. Neither edge
+        // of Enter approves printing, including a press/release pair in one pass.
+        let is_enter = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, .. });
+        let enter = keys::held(ui.ctx()).contains(&Key::Enter) || ui.input(|i| i.raw.events.iter().any(is_enter));
         let wait = (*self.shown_at.get_or_insert(now) + PRINT_ENABLE_DELAY_SECS - now).max(0.0);
         if wait > 0.0 {
             ui.ctx().request_repaint_after_secs(wait as f32);
         }
         // Print pressed with Enter is refused and leaves the question open.
         let buttons = [
-            FooterButton::new(tl!("Print"), DialogRole::Other).enabled(wait <= 0.0).stays_open(enter),
+            FooterButton::new(tl!("Print"), DialogRole::Alternate).enabled(wait <= 0.0).stays_open(enter),
             FooterButton::new(tl!("Cancel"), DialogRole::Cancel),
         ];
         let jobs = &self.jobs;

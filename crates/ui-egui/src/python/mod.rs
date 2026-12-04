@@ -14,8 +14,8 @@ use crate::{VectorcraftApp, menus};
 
 mod console_ansi;
 mod events;
-mod repl;
 pub(crate) mod remote;
+mod repl;
 pub mod ui;
 
 const LIMIT: usize = 512;
@@ -497,11 +497,20 @@ pub fn tick(app: &mut VectorcraftApp, ctx: &egui::Context) {
                     })?;
                     let primary = scripts_dirs();
                     let extra = std::env::var_os("PYTHON_PATH");
-                    record(format!("Python startup {}: executable={:?}, cwd={:?}\n", crate::DELTA_REVISION, std::env::current_exe(), std::env::current_dir()));
+                    record(format!(
+                        "Python startup {}: executable={:?}, cwd={:?}\n",
+                        crate::DELTA_REVISION,
+                        std::env::current_exe(),
+                        std::env::current_dir()
+                    ));
                     record(format!("VECTORCRAFT_SCRIPTS_DIR={:?}\n", std::env::var_os("VECTORCRAFT_SCRIPTS_DIR")));
                     record(format!("PYTHON_PATH={extra:?}\n"));
                     for (index, dir) in primary.iter().enumerate() {
-                        record(format!("Primary scripts [{index}]: {dir:?}; is_dir={}; userSetup.py={}\n", dir.is_dir(), dir.join("userSetup.py").is_file()));
+                        record(format!(
+                            "Primary scripts [{index}]: {dir:?}; is_dir={}; userSetup.py={}\n",
+                            dir.is_dir(),
+                            dir.join("userSetup.py").is_file()
+                        ));
                     }
                     let (paths, files) = startup_files(&primary, extra.as_deref()).map_err(PyRuntimeError::new_err)?;
                     record(format!("Python startup resolved paths: {paths:?}\n"));
@@ -593,7 +602,9 @@ pub fn tick(app: &mut VectorcraftApp, ctx: &egui::Context) {
 pub fn command(app: &mut VectorcraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
     match id {
         "python.info" => Some(Ok(HOST.with(|h| {
-            h.try_borrow().map(|h| json!({"revision":crate::DELTA_REVISION,"started":h.started,"version":h.version,"startupFiles":h.files,"logs":h.logs})).unwrap_or(Value::Null)
+            h.try_borrow()
+                .map(|h| json!({"revision":crate::DELTA_REVISION,"started":h.started,"version":h.version,"startupFiles":h.files,"logs":h.logs}))
+                .unwrap_or(Value::Null)
         }))),
         "python.showConsole" => {
             repl::open();
@@ -748,6 +759,47 @@ pub fn entries() -> Vec<menus::MenuEntry> {
     })
 }
 
+/// Add Python menu nodes to the framework tree. Existing submenu paths are matched by English names.
+pub(crate) fn menu_nodes(path: &[String], nodes: &mut Vec<craft::menu::Node>) {
+    let (items, children) = HOST.with(|h| {
+        let h = h.borrow();
+        (
+            h.items.iter().filter(|i| i.path == path).map(|i| (i.id, i.label.clone())).collect::<Vec<_>>(),
+            h.menus
+                .iter()
+                .filter(|m| m.path.len() == path.len() + 1 && m.path.starts_with(path))
+                .filter_map(|m| m.path.last().cloned())
+                .collect::<Vec<_>>(),
+        )
+    });
+    for node in nodes.iter_mut() {
+        if let craft::menu::Node::Submenu { label, children, .. } = node {
+            let mut child = path.to_vec();
+            child.push(label.clone());
+            menu_nodes(&child, children);
+        }
+    }
+    for label in children {
+        if nodes.iter().any(|n| matches!(n, craft::menu::Node::Submenu { label: l, .. } if *l == label)) {
+            continue;
+        }
+        let mut child = path.to_vec();
+        child.push(label.clone());
+        let mut nested = Vec::new();
+        menu_nodes(&child, &mut nested);
+        nodes.push(craft::menu::Node::submenu(label, nested));
+    }
+    let root_action = if path.len() == 1 { root_callback(&path[0]) } else { None };
+    for (id, label) in items {
+        let label = if root_action == Some(id) { format!("Open {}", path[0]) } else { label };
+        nodes.push(menus::named(label, COMMAND, json!({"id":id})));
+    }
+}
+
+pub(crate) fn menu_roots() -> Vec<(String, String)> {
+    HOST.with(|h| h.borrow().menus.iter().filter(|m| m.path.len() == 1).map(|m| (m.path[0].clone(), m.before.clone())).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -819,7 +871,11 @@ mod tests {
         assert_eq!(paths, vec![b.canonicalize().unwrap(), a.canonicalize().unwrap(), c.canonicalize().unwrap(), b.canonicalize().unwrap()]);
         assert_eq!(
             files,
-            vec![b.join("userSetup.py").canonicalize().unwrap(), a.join("userSetup.py").canonicalize().unwrap(), c.join("userSetup.py").canonicalize().unwrap()]
+            vec![
+                b.join("userSetup.py").canonicalize().unwrap(),
+                a.join("userSetup.py").canonicalize().unwrap(),
+                c.join("userSetup.py").canonicalize().unwrap()
+            ]
         );
         std::fs::remove_file(c.join("userSetup.py")).unwrap();
         std::fs::remove_dir(c).unwrap();
@@ -829,33 +885,4 @@ mod tests {
         std::fs::remove_dir(b).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
-}
-
-/// Add Python menu nodes to the framework tree. Existing submenu paths are matched by English names.
-pub(crate) fn menu_nodes(path: &[String], nodes: &mut Vec<craft::menu::Node>) {
-    let (items, children) = HOST.with(|h| {
-        let h = h.borrow();
-        (h.items.iter().filter(|i| i.path == path).map(|i| (i.id, i.label.clone())).collect::<Vec<_>>(),
-         h.menus.iter().filter(|m| m.path.len() == path.len() + 1 && m.path.starts_with(path)).filter_map(|m| m.path.last().cloned()).collect::<Vec<_>>())
-    });
-    for node in nodes.iter_mut() {
-        if let craft::menu::Node::Submenu { label, children, .. } = node {
-            let mut child = path.to_vec(); child.push(label.clone()); menu_nodes(&child, children);
-        }
-    }
-    for label in children {
-        if nodes.iter().any(|n| matches!(n, craft::menu::Node::Submenu { label: l, .. } if *l == label)) { continue; }
-        let mut child = path.to_vec(); child.push(label.clone());
-        let mut nested = Vec::new(); menu_nodes(&child, &mut nested);
-        nodes.push(craft::menu::Node::submenu(label, nested));
-    }
-    let root_action = if path.len() == 1 { root_callback(&path[0]) } else { None };
-    for (id, label) in items {
-        let label = if root_action == Some(id) { format!("Open {}", path[0]) } else { label };
-        nodes.push(menus::named(label, COMMAND, json!({"id":id})));
-    }
-}
-
-pub(crate) fn menu_roots() -> Vec<(String, String)> {
-    HOST.with(|h| h.borrow().menus.iter().filter(|m| m.path.len() == 1).map(|m| (m.path[0].clone(), m.before.clone())).collect())
 }

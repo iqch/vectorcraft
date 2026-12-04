@@ -87,6 +87,7 @@ pub fn tool_icon(name: &str) -> &'static str {
         "tool-wrinkle" => "dc-wrinkle",
         "tool-free-transform" => "dc-free-transform",
         "tool-puppet" => "dc-puppet",
+        "tool-pose" => "dc-pose",
         "tool-shape-builder" => "dc-shape-builder",
         "tool-bucket" => "dc-live-bucket",
         "tool-fill-area" => "dc-fill-area",

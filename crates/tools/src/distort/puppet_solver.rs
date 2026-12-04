@@ -162,11 +162,12 @@ impl Prepared {
                 let (t, mut weights) = mesh.locate(rest)?;
                 let vertices = mesh.tris[t];
                 let mut offset = None;
-                if hint == 0 && pin_count[t] > 1 {
-                    if let Some((edge_weights, edge)) = Bound::edge_bound(mesh, vertices, rest) {
-                        weights = edge_weights;
-                        offset = Some(edge);
-                    }
+                if hint == 0
+                    && pin_count[t] > 1
+                    && let Some((edge_weights, edge)) = Bound::edge_bound(mesh, vertices, rest)
+                {
+                    weights = edge_weights;
+                    offset = Some(edge);
                 }
                 Some(Bound { vertices, weights, rest, target, strength: if hint == 0 { 1.0 } else { 1e-6 }, offset })
             })

@@ -348,7 +348,7 @@ fn rebuild(app: &mut VectorcraftApp, target: Target) {
             tree.insert(index, (title, Vec::new()));
         }
         for (title, nodes) in &mut tree {
-            crate::python::menu_nodes(&[title.clone()], nodes);
+            crate::python::menu_nodes(std::slice::from_ref(title), nodes);
         }
         tree
     };

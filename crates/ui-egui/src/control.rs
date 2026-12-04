@@ -1388,7 +1388,24 @@ fn dispatch(app: &mut VectorcraftApp, ctx: &egui::Context, method: &str, p: &Val
     if input::is_stateful(method, p) {
         return input::handle(app, ctx, method, p);
     }
-    if (app.remote_input.active() || app.remote_batch.is_some()) && matches!(method, "ui.pointer" | "ui.click" | "ui.drag" | "ui.move" | "ui.wheel" | "ui.key" | "ui.text" | "ui.type" | "ui.release" | "ui.ime" | "ui.capsLock") { return err("Interactive input owns the root viewport; reset it before legacy gestures"); }
+    if (app.remote_input.active() || app.remote_batch.is_some())
+        && matches!(
+            method,
+            "ui.pointer"
+                | "ui.click"
+                | "ui.drag"
+                | "ui.move"
+                | "ui.wheel"
+                | "ui.key"
+                | "ui.text"
+                | "ui.type"
+                | "ui.release"
+                | "ui.ime"
+                | "ui.capsLock"
+        )
+    {
+        return err("Interactive input owns the root viewport; reset it before legacy gestures");
+    }
     let s = |k: &str| p.get(k).and_then(Value::as_str);
     match method {
         "engine.execute" | "ui.menu.invoke" | "command" => {

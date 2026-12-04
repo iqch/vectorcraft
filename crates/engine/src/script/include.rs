@@ -571,7 +571,8 @@ impl Files {
     /// Finds and reads the file `value` names, from the file in folder `dir`; with `search`, also in
     /// the `#includepath` and `JSINCLUDE` folders.
     fn open(&mut self, value: &str, dir: Option<&Path>, search: bool) -> Result<(PathBuf, Vec<u8>), (FailKind, String)> {
-        let path = Path::new(value);
+        let native_path = super::files::include_path(value);
+        let path = native_path.as_path();
         let refused = || (FailKind::Error, format!("script file read refused: {value}"));
         // A script given as text has no folder, and so no file it may read.
         let Some(dir) = dir.filter(|_| !has_parent(value)) else { return Err(refused()) };

@@ -718,7 +718,8 @@ fn listed(overrides: &Overrides, e: &Entry) -> bool {
 /// instead), the undo group's begin and end, and the commands that need a point, a value or a name
 /// (Create Dimension, Edit Freeform Point, Select by Color, Move Brush, Paintbrush, Map Art, Quick Pen). New
 /// Symbol is left out because the Symbols panel runs it through the Symbol Options dialog.
-const NEEDS_A_PARAM: [&str; 77] = [
+const NEEDS_A_PARAM: [&str; 78] = [
+    "nurbs.create",
     "transparency.set",
     "transparency.setOpacityMask",
     "stroke.set",

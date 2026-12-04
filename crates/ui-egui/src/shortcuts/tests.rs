@@ -1947,4 +1947,3 @@ fn nurbs_c_takes_priority_over_cut_tool() {
     frame(&mut app, typed(Key::V, Modifiers::NONE, "v"));
     assert_eq!(app.session.tool_id(), "selection", "unclaimed letters still switch tools");
 }
-

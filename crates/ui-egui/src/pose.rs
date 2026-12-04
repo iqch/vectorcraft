@@ -1,5 +1,8 @@
 //! Pose properties, floating editor controls and file dialogs.
-use crate::{VectorcraftApp, file_asks::{self, Owner}};
+use crate::{
+    VectorcraftApp,
+    file_asks::{self, Owner},
+};
 use craft::host::{PickRequest, Picked};
 use egui::Ui;
 use serde_json::{Value, json};
@@ -117,10 +120,10 @@ fn settle(app: &mut VectorcraftApp, ctx: &egui::Context) {
             return;
         }
         if !ctx.input(|i| i.pointer.any_down()) && !ctx.egui_wants_keyboard_input() {
-            if app.session.in_interaction() {
-                if let Err(error) = app.session.commit_interaction() {
-                    app.ui.status = error.to_string();
-                }
+            if app.session.in_interaction()
+                && let Err(error) = app.session.commit_interaction()
+            {
+                app.ui.status = error.to_string();
             }
             ctx.data_mut(|d| d.remove::<u64>(live_id()));
         }
@@ -161,10 +164,13 @@ fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
     ui.add_enabled_ui(allowed, |ui| {
         ui.horizontal(|ui| {
             ui.label("Schema");
-            egui::ComboBox::from_id_salt("pose-schema").selected_text(pose.schema.name()).show_ui(ui, |ui| {
-                ui.selectable_value(&mut pose.schema, Schema::Coco18, "COCO-18");
-                ui.selectable_value(&mut pose.schema, Schema::Body25, "BODY_25");
-            });
+            crate::extension_widgets::select_value(
+                ui,
+                "pose-schema",
+                "Schema",
+                &mut pose.schema,
+                &[(Schema::Coco18, "COCO-18".to_owned()), (Schema::Body25, "BODY_25".to_owned())],
+            );
         });
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut pose.parts.body, "Body");
@@ -191,15 +197,15 @@ fn controls(app: &mut VectorcraftApp, ui: &mut Ui) {
                     format!("{} {}", ["Body", "Face", "Left Hand", "Right Hand"].get(part).unwrap_or(&"?"), index)
                 }
             };
-            egui::ComboBox::from_id_salt("joint-choice").selected_text(name(chosen.0, chosen.1)).show_ui(ui, |ui| {
+            {
+                let mut options = Vec::new();
                 for part in 0..4 {
                     if let Some(joints) = pose.joints(part) {
-                        for i in 0..joints.len() {
-                            ui.selectable_value(&mut chosen, (part, i), name(part, i));
-                        }
+                        options.extend((0..joints.len()).map(|i| ((part, i), name(part, i))));
                     }
                 }
-            });
+                crate::extension_widgets::select_value(ui, "joint-choice", "Joint", &mut chosen, &options)
+            };
             ui.ctx().data_mut(|d| d.insert_temp(key, chosen));
             let mut moved = None;
             if let Some(joint) = pose.joints_mut(chosen.0).and_then(|j| j.get_mut(chosen.1)) {

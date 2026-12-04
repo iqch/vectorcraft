@@ -860,6 +860,9 @@ fn find_place(p: &Plugin, c: &Command) -> Option<&'static [&'static str]> {
 /// between two. [`placed_menu`] reads them, so its result is the same with and without the desktop
 /// app.
 pub const DESKTOP_MENU_ITEMS: &[(&[&str], &str)] = &[
+    (&["Object"], "Hydra"),
+    (&["Object"], "Pose"),
+    (&["Object"], "NURBS"),
     (&["Edit"], "Spelling"),
     (&["Edit"], "Edit Custom Dictionary…"),
     (&["Edit"], "Edit Colors"),

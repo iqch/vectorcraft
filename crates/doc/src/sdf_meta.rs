@@ -128,13 +128,12 @@ pub fn refresh(before: &Document, doc: &mut Document) -> Result<(), String> {
         let old = before.node(id).and_then(|n| n.extras().sdf_meta.as_deref());
         // Swatches and standard appearance commands may edit the generated
         // contour directly. Adopt those edits unless this command set its style.
-        if let Some(old) = old.filter(|old| old.stroke == spec.stroke) {
-            if let (Some(a), Some(b)) = (before.node(old.outline), doc.node(spec.outline)) {
-                if a.appearance != b.appearance {
-                    spec.stroke = (*b.appearance).clone();
-                    spec.stroke.items.retain(|i| !i.is_fill());
-                }
-            }
+        if let Some(old) = old.filter(|old| old.stroke == spec.stroke)
+            && let (Some(a), Some(b)) = (before.node(old.outline), doc.node(spec.outline))
+            && a.appearance != b.appearance
+        {
+            spec.stroke = (*b.appearance).clone();
+            spec.stroke.items.retain(|i| !i.is_fill());
         }
         let dirty = old.is_none_or(|old| {
             old.components != spec.components
@@ -155,10 +154,10 @@ pub fn refresh(before: &Document, doc: &mut Document) -> Result<(), String> {
                     if let Some(n) = doc.node_mut(spec.output) {
                         n.kind = NodeKind::Group { clip: false, children: vec![] };
                     }
-                    if let Some(n) = doc.node_mut(spec.outline) {
-                        if let NodeKind::Path { path, .. } = &mut n.kind {
-                            *path = PathData::default();
-                        }
+                    if let Some(n) = doc.node_mut(spec.outline)
+                        && let NodeKind::Path { path, .. } = &mut n.kind
+                    {
+                        *path = PathData::default();
                     }
                 }
             }
@@ -169,10 +168,10 @@ pub fn refresh(before: &Document, doc: &mut Document) -> Result<(), String> {
                 n.appearance = spec.stroke.clone().into();
             }
         }
-        if doc.node(id).and_then(|n| n.extras().sdf_meta.as_deref()) != Some(&spec) {
-            if let Some(n) = doc.node_mut(id) {
-                n.extras_mut().sdf_meta = Some(Box::new(spec));
-            }
+        if doc.node(id).and_then(|n| n.extras().sdf_meta.as_deref()) != Some(&spec)
+            && let Some(n) = doc.node_mut(id)
+        {
+            n.extras_mut().sdf_meta = Some(Box::new(spec));
         }
     }
     Ok(())

@@ -1,5 +1,7 @@
 /// UI-level commands: (id, label, shortcut, params doc).
 pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
+    ("nurbs.saveJSONFile", "Save Curve as JSON", "", "{id?: object id} save using the standard Craft NURBS CurveFile format"),
+    ("nurbs.loadJSONFile", "Load Curve from JSON", "", "{} choose a standard Craft NURBS curve JSON file and import in one Undo step"),
     ("pose.extract.panel", "Extract Pose Options", "", "{source?: file|selection} choose pose model and raster source"),
     ("pose.extract.start", "Extract Pose", "", "{} start the configured native ONNX pose extraction"),
     ("pose.extract.cancel", "Cancel Pose Extraction", "", "{} stop this operation's worker"),

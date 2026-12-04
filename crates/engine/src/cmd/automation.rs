@@ -78,10 +78,8 @@ fn raster(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(objects) = p.get("objects").filter(|value| !value.is_null()) {
         raster_filter::apply(&mut doc, objects)?;
     }
-    if exclude {
-        if let Some(node) = ids.first().and_then(|id| doc.node_mut(*id)) {
-            node.visible = false;
-        }
+    if exclude && let Some(node) = ids.first().and_then(|id| doc.node_mut(*id)) {
+        node.visible = false;
     }
     let view = Affine::scale_non_uniform(w as f64 / bounds.width(), h as f64 / bounds.height()) * Affine::translate((-bounds.x0, -bounds.y0));
     let opts = vectorcraft_render::encode::RasterExportOptions::default();

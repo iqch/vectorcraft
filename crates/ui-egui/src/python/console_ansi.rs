@@ -25,8 +25,14 @@ pub(crate) fn plain_text(output: &str) -> String {
     while let Some(character) = chars.next() {
         if character == '\u{1b}' && chars.peek() == Some(&'[') {
             chars.next();
-            while let Some(code) = chars.next() { if ('@'..='~').contains(&code) { break; } }
-        } else { result.push(character); }
+            for code in chars.by_ref() {
+                if ('@'..='~').contains(&code) {
+                    break;
+                }
+            }
+        } else {
+            result.push(character);
+        }
     }
     result
 }
@@ -36,36 +42,58 @@ fn layout_line(line: &str, state: &mut Style) -> egui::text::LayoutJob {
     let mut start = 0;
     let mut chars = line.char_indices().peekable();
     while let Some((index, character)) = chars.next() {
-        if character != '\u{1b}' { continue; }
+        if character != '\u{1b}' {
+            continue;
+        }
         if let Some((_, '[')) = chars.peek() {
-            if start < index { append(&mut job, &line[start..index], *state); }
+            if start < index {
+                append(&mut job, &line[start..index], *state);
+            }
             chars.next();
             let mut params = String::new();
             let mut end = index + 2;
             for (offset, symbol) in chars.by_ref() {
                 end = offset + symbol.len_utf8();
-                if symbol == 'm' { apply_sgr(&params, state); break; }
-                if ('@'..='~').contains(&symbol) { break; }
+                if symbol == 'm' {
+                    apply_sgr(&params, state);
+                    break;
+                }
+                if ('@'..='~').contains(&symbol) {
+                    break;
+                }
                 params.push(symbol);
             }
             start = end;
         }
     }
-    if start < line.len() { append(&mut job, &line[start..], *state); }
+    if start < line.len() {
+        append(&mut job, &line[start..], *state);
+    }
     job
 }
 
 fn append(job: &mut egui::text::LayoutJob, text: &str, style: Style) {
     let mut format = egui::TextFormat { font_id: FontId::monospace(13.0), color: style.foreground, ..Default::default() };
-    if style.bold { format.font_id = FontId::monospace(13.6); }
+    if style.bold {
+        format.font_id = FontId::monospace(13.6);
+    }
     format.italics = style.italic;
-    if style.underline { format.underline = egui::Stroke::new(1.0, style.foreground); }
+    if style.underline {
+        format.underline = egui::Stroke::new(1.0, style.foreground);
+    }
     job.append(text, 0.0, format);
 }
 
 fn apply_sgr(params: &str, style: &mut Style) {
-    let values: Vec<u16> = params.split(';').map(|value| if value.is_empty() { Some(0) } else { value.parse::<u16>().ok() }).collect::<Option<Vec<_>>>().unwrap_or_default();
-    if values.is_empty() { *style = Style::default(); return; }
+    let values: Vec<u16> = params
+        .split(';')
+        .map(|value| if value.is_empty() { Some(0) } else { value.parse::<u16>().ok() })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default();
+    if values.is_empty() {
+        *style = Style::default();
+        return;
+    }
     let mut index = 0;
     while index < values.len() {
         let code = values[index];
@@ -81,7 +109,8 @@ fn apply_sgr(params: &str, style: &mut Style) {
             90..=97 => style.foreground = palette((code - 90) as u8, true),
             39 => style.foreground = Style::default().foreground,
             38 if index + 4 < values.len() && values[index + 1] == 2 => {
-                style.foreground = Color32::from_rgb(values[index + 2].min(255) as u8, values[index + 3].min(255) as u8, values[index + 4].min(255) as u8);
+                style.foreground =
+                    Color32::from_rgb(values[index + 2].min(255) as u8, values[index + 3].min(255) as u8, values[index + 4].min(255) as u8);
                 index += 4;
             }
             38 if index + 2 < values.len() && values[index + 1] == 5 => {
@@ -95,7 +124,11 @@ fn apply_sgr(params: &str, style: &mut Style) {
 }
 
 fn palette(code: u8, bright: bool) -> Color32 {
-    let colors = if bright { [[92, 99, 112], [255, 106, 111], [104, 211, 154], [255, 211, 106], [120, 161, 255], [219, 143, 255], [90, 212, 214], [245, 246, 247]] } else { [[0, 0, 0], [190, 63, 68], [58, 159, 99], [190, 146, 55], [65, 111, 192], [149, 81, 175], [49, 151, 159], [210, 210, 210]] };
+    let colors = if bright {
+        [[92, 99, 112], [255, 106, 111], [104, 211, 154], [255, 211, 106], [120, 161, 255], [219, 143, 255], [90, 212, 214], [245, 246, 247]]
+    } else {
+        [[0, 0, 0], [190, 63, 68], [58, 159, 99], [190, 146, 55], [65, 111, 192], [149, 81, 175], [49, 151, 159], [210, 210, 210]]
+    };
     let rgb = colors[usize::from(code.min(7))];
     Color32::from_rgb(rgb[0], rgb[1], rgb[2])
 }

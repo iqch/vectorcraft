@@ -143,9 +143,7 @@ pub struct Pose {
 impl Pose {
     /// Anatomical forward-kinematics parent. MidHip is the body root even in COCO mode.
     pub fn parent(&self, part: usize, index: usize) -> Option<(usize, usize)> {
-        if self.joints(part)?.get(index).is_none() {
-            return None;
-        }
+        self.joints(part)?.get(index)?;
         let root = if self.body.get(8).is_some_and(|j| j.confidence > 0.) { 8 } else { 1 };
         match part {
             0 => {
@@ -158,7 +156,7 @@ impl Pose {
             }
             1 => Some((0, 0)),
             2 | 3 if index == 0 => Some((0, if part == 2 { 7 } else { 4 })),
-            2 | 3 => Some((part, if (index - 1) % 4 == 0 { 0 } else { index - 1 })),
+            2 | 3 => Some((part, if (index - 1).is_multiple_of(4) { 0 } else { index - 1 })),
             _ => None,
         }
     }

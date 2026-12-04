@@ -74,11 +74,13 @@ fn source_edit(app: &mut VectorcraftApp, s: &mut State, id: NodeId, key: Option<
     }
 }
 fn display_picker(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, display: &mut DisplayMode) {
-    egui::ComboBox::from_id_salt(id).selected_text(display.label()).width(90.0).show_ui(ui, |ui| {
-        for mode in [DisplayMode::Normal, DisplayMode::Mute, DisplayMode::Outline] {
-            ui.selectable_value(display, mode, mode.label());
-        }
-    });
+    crate::extension_widgets::select_value(
+        ui,
+        id,
+        "Display",
+        display,
+        &[DisplayMode::Normal, DisplayMode::Mute, DisplayMode::Outline].into_iter().map(|mode| (mode, mode.label().to_owned())).collect::<Vec<_>>(),
+    );
 }
 pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
     let Some(st) = app.session.active() else {
@@ -136,13 +138,13 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
                 if !candidates.iter().any(|c| Some(c.0) == state.base) {
                     state.base = candidates.first().map(|c| c.0);
                 }
-                egui::ComboBox::from_id_salt("debris-create-base")
-                    .selected_text(candidates.iter().find(|c| Some(c.0) == state.base).map(|c| c.1.as_str()).unwrap_or("Base NURBS"))
-                    .show_ui(ui, |ui| {
-                        for (id, label) in &candidates {
-                            ui.selectable_value(&mut state.base, Some(*id), label);
-                        }
-                    });
+                crate::extension_widgets::select_value(
+                    ui,
+                    "debris-create-base",
+                    "Base NURBS",
+                    &mut state.base,
+                    &candidates.iter().map(|(id, name)| (Some(*id), name.clone())).collect::<Vec<_>>(),
+                );
                 if ui.button("Attach NURBS Debris").clicked()
                     && let Some(base) = state.base
                     && let Some(source) = selection.iter().find(|id| **id != base)
@@ -205,21 +207,11 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
     }
     let mut base = spec.base;
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("debris-base")
-            .selected_text(
-                curves
-                    .iter()
-                    .find(|c| Some(c.0) == base)
-                    .map(|c| c.1.clone())
-                    .unwrap_or_else(|| base.map(|id| format!("Missing {}", id)).unwrap_or_else(|| "Not assigned".into())),
-            )
-            .width(170.0)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut base, None, "Not assigned");
-                for (id, label) in &curves {
-                    ui.selectable_value(&mut base, Some(*id), label);
-                }
-            });
+        {
+            let options: Vec<_> =
+                std::iter::once((None, "Not assigned".to_owned())).chain(curves.iter().map(|(id, name)| (Some(*id), name.clone()))).collect();
+            crate::extension_widgets::select_value(ui, "debris-base", "Base NURBS", &mut base, &options)
+        };
         if ui.add_enabled(base.is_some(), egui::Button::new("Edit base")).clicked() {
             source_edit(app, &mut state, id, None);
         }
@@ -307,14 +299,13 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
         if !available.iter().any(|o| Some(o.0) == state.source) {
             state.source = available.first().map(|o| o.0);
         }
-        egui::ComboBox::from_id_salt("debris-phase-source")
-            .selected_text(available.iter().find(|o| Some(o.0) == state.source).map(|o| o.1.as_str()).unwrap_or("Phase source"))
-            .width(220.0)
-            .show_ui(ui, |ui| {
-                for o in &available {
-                    ui.selectable_value(&mut state.source, Some(o.0), &o.1);
-                }
-            });
+        crate::extension_widgets::select_value(
+            ui,
+            "debris-phase-source",
+            "Phase source",
+            &mut state.source,
+            &available.iter().map(|o| (Some(o.0), o.1.clone())).collect::<Vec<_>>(),
+        );
         ui.horizontal(|ui| {
             ui.label("Phase key");
             ui.add(egui::DragValue::new(&mut state.key).speed(0.1).range(-1e6..=1e6));

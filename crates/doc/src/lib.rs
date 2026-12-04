@@ -59,6 +59,7 @@ pub mod nurbs_areas;
 pub mod nurbs_bridge;
 pub mod nurbs_color;
 pub mod nurbs_debris;
+pub mod nurbs_json;
 pub mod nurbs_region;
 pub mod objects_on_path;
 pub mod orient;

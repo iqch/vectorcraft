@@ -89,8 +89,8 @@ fn common_area_style_keeps_materials_and_propagates_strokes() {
         .unwrap();
     let doc = &s.active().unwrap().doc;
     assert_eq!(doc.node(face).unwrap().appearance.fill_paint().color(), Color::from_hex("#00ff00"));
-    for id in [base] {
-        let stroke = doc.node(NodeId(id)).unwrap().appearance.stroke().unwrap();
+    {
+        let stroke = doc.node(NodeId(base)).unwrap().appearance.stroke().unwrap();
         assert_eq!(stroke.width, 3.5);
         assert_eq!(stroke.paint.color(), Color::from_hex("#112233"));
     }

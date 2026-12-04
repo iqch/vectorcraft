@@ -370,7 +370,7 @@ fn transparency_masks_distorted_images_instead_of_clipping_them() {
     let e = arch(&mut s, 80.0, json!({}));
     let region = Rect::new(80.0, 60.0, 160.0, 160.0);
     let clipped = vectorcraft_render::Renderer::new().render_region(&s.doc().unwrap().doc, region, 2.0, true);
-    assert!(clip_groups_in(&evaluated(&s, e)) >= 32);
+    assert_eq!(clip_groups_in(&evaluated(&s, e)), 0, "clipping coverage is baked into the single raster alpha");
     s.execute("object.envelope.options", &json!({"preserveShape": "transparency"})).unwrap();
     let out = evaluated(&s, e);
     assert_eq!(clip_groups_in(&out), 0, "no clipping masks");
@@ -383,7 +383,8 @@ fn transparency_masks_distorted_images_instead_of_clipping_them() {
             }
         });
     }
-    assert!(images >= 32 && masked == images, "{masked} of {images} pieces masked");
+    assert_eq!(images, 1, "transparency mode also samples the image once");
+    assert_eq!(masked, images, "the warped raster keeps its explicit opacity mask");
     // It draws as the clipping masks did.
     let alpha = vectorcraft_render::Renderer::new().render_region(&s.doc().unwrap().doc, region, 2.0, true);
     let (mut sum, mut n) = (0u64, 0u64);

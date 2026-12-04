@@ -409,11 +409,15 @@ impl Writer<'_> {
 mod nurbs_symbol_tests {
     use super::*;
     use vectorcraft_doc::{Appearance, LiveShape, NodeId};
-    use vectorcraft_geom::{PathData, Point, nurbs::{ControlPoint, NurbsPath}};
+    use vectorcraft_geom::{
+        PathData, Point,
+        nurbs::{ControlPoint, NurbsPath},
+    };
 
     #[test]
     fn nurbs_symbol_requires_redraw_for_nontranslation() {
-        let curve = NurbsPath::from_controls(vec![ControlPoint::new(Point::new(0.0, 0.0), 1.0), ControlPoint::new(Point::new(10.0, 5.0), 1.0)]).unwrap();
+        let curve =
+            NurbsPath::from_controls(vec![ControlPoint::new(Point::new(0.0, 0.0), 1.0), ControlPoint::new(Point::new(10.0, 5.0), 1.0)]).unwrap();
         let preview = PathData::from_bezpath(&curve.to_bezpath(0.1).unwrap());
         let mut node = Node::path(NodeId(1), preview.clone(), Appearance::default());
         assert!(!redrawn(&node));

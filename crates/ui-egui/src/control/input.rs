@@ -172,8 +172,20 @@ impl Input {
 }
 
 pub(crate) fn is_stateful(method: &str, params: &Value) -> bool {
-    matches!(method, "ui.input.inspect" | "ui.input.reset" | "ui.mouse.move" | "ui.mouse.button" | "ui.mouse.doubleClick" | "ui.key.event" | "ui.modifiers.set" | "ui.pointer.leave" | "ui.input.batch" | "ui.ime.event" | "ui.input.focus")
-        || matches!(method, "ui.text" | "ui.wheel") && (params.get("window").is_some() || params.get("surfaceRevision").is_some())
+    matches!(
+        method,
+        "ui.input.inspect"
+            | "ui.input.reset"
+            | "ui.mouse.move"
+            | "ui.mouse.button"
+            | "ui.mouse.doubleClick"
+            | "ui.key.event"
+            | "ui.modifiers.set"
+            | "ui.pointer.leave"
+            | "ui.input.batch"
+            | "ui.ime.event"
+            | "ui.input.focus"
+    ) || matches!(method, "ui.text" | "ui.wheel") && (params.get("window").is_some() || params.get("surfaceRevision").is_some())
 }
 pub(crate) fn handle(app: &mut VectorcraftApp, ctx: &egui::Context, method: &str, params: &Value) -> craft::automation::Reply {
     if let Err(e) = root(params) {
@@ -684,10 +696,12 @@ fn explicit_double_click_is_not_promoted_by_recent_click_history() {
         input.enqueue("ui.mouse.doubleClick", &json!({"x":20,"y":30})).unwrap();
         let events = input.take_frame();
         input.isolate_double_click(&ctx);
-        let _ = ctx.run_ui(egui::RawInput { time: Some(time), events, ..Default::default() }, |ui| {
+        ctx.run_ui(egui::RawInput { time: Some(time), events, ..Default::default() }, |ui| {
             assert!(ui.input(|i| i.pointer.button_double_clicked(PointerButton::Primary)));
             assert!(!ui.input(|i| i.pointer.button_triple_clicked(PointerButton::Primary)));
-        });
+        })
+        .textures_delta
+        .clear();
         input.restore_click_delay(&ctx);
     }
 }

@@ -104,12 +104,11 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
             let text = slot
                 .map(|id| choices.iter().find(|c| c.0 == id).map(|c| c.1.clone()).unwrap_or_else(|| format!("Missing #{}", id.0)))
                 .unwrap_or_else(|| "Not assigned".into());
-            egui::ComboBox::from_id_salt((STATE, title)).selected_text(text).width(175.0).show_ui(ui, |ui| {
-                ui.selectable_value(slot, None, "Not assigned");
-                for (id, label) in &choices {
-                    ui.selectable_value(slot, Some(*id), label);
-                }
-            });
+            {
+                let options: Vec<_> =
+                    std::iter::once((None, "Not assigned".to_owned())).chain(choices.iter().map(|(id, label)| (Some(*id), label.clone()))).collect();
+                crate::extension_widgets::select_value(ui, (STATE, title), &text, slot, &options)
+            };
             ui.label(title);
             if ui.add_enabled(slot.is_some_and(|id| choices.iter().any(|c| c.0 == id)), egui::Button::new("Edit")).clicked() {
                 edit = *slot;

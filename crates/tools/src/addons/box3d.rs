@@ -770,7 +770,8 @@ mod nurbs_shape_tests {
 
     #[test]
     fn nurbs_ignores_stale_custom_shape_metadata() {
-        let curve = NurbsPath::from_controls(vec![ControlPoint::new(Point::new(0.0, 0.0), 1.0), ControlPoint::new(Point::new(10.0, 5.0), 1.0)]).unwrap();
+        let curve =
+            NurbsPath::from_controls(vec![ControlPoint::new(Point::new(0.0, 0.0), 1.0), ControlPoint::new(Point::new(10.0, 5.0), 1.0)]).unwrap();
         let preview = PathData::from_bezpath(&curve.to_bezpath(0.1).unwrap());
         let live = LiveShape::Nurbs { curve, preview, xf: Affine::IDENTITY, color_stroke: None };
         let stale = CustomShape::Ellipse { w: 10.0, h: 5.0, pie: (0.0, 360.0), arc_mode: EllipseMode::Whole, xf: Affine::IDENTITY };

@@ -5,9 +5,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
+use super::{CommandSpec, Result, Session, bad, cmd, has_selection};
 use serde_json::{Value, json};
 use vectorcraft_doc::{NodeId, NodeKind};
-use super::{CommandSpec, Result, Session, bad, cmd, has_selection};
 
 const CMD: &str = "anicraft.sendSelection";
 const MAX_SVG: usize = 48 * 1024 * 1024;
@@ -45,8 +45,14 @@ fn send_with_mode(s: &mut Session, p: &Value, override_mode: Option<&str>) -> Re
         },
     };
     let port = match p.get("port") {
-        None | Some(Value::Null) => std::env::var("VECTORCRAFT_ANICRAFT_PORT").ok().and_then(|text| text.parse::<u16>().ok()).filter(|port| *port > 0).unwrap_or(7980),
-        Some(value) => value.as_u64().and_then(|value| u16::try_from(value).ok()).filter(|port| *port > 0).ok_or_else(|| bad(CMD, "port must be between 1 and 65535"))?,
+        None | Some(Value::Null) => {
+            std::env::var("VECTORCRAFT_ANICRAFT_PORT").ok().and_then(|text| text.parse::<u16>().ok()).filter(|port| *port > 0).unwrap_or(7980)
+        }
+        Some(value) => value
+            .as_u64()
+            .and_then(|value| u16::try_from(value).ok())
+            .filter(|port| *port > 0)
+            .ok_or_else(|| bad(CMD, "port must be between 1 and 65535"))?,
     };
     let preserve = match p.get("preservePosition") {
         None | Some(Value::Null) => true,
@@ -58,14 +64,22 @@ fn send_with_mode(s: &mut Session, p: &Value, override_mode: Option<&str>) -> Re
     let selected = super::edit::selected_roots(s)?;
     let st = s.doc()?;
     let doc = &st.doc;
-    let is_template = |id| doc.node(id).is_some_and(|node| matches!(node.kind, NodeKind::Layer { template:true, .. }));
-    let roots: Vec<NodeId> = selected.into_iter().filter(|id| !doc.ancestry(*id).is_some_and(|parents| parents.into_iter().any(|ancestor| is_template(ancestor)))).collect();
-    if roots.is_empty() { return Err(bad(CMD, "select artwork outside template layers")); }
-    if roots.len() > 256 { return Err(bad(CMD, "send at most 256 selected roots at a time")); }
-    let source_document = st.path.as_deref().map_or_else(|| format!("unsaved-session:{}:{}:{}", std::process::id(), st.uid, &doc.title), |path| {
-        let normalized = path.replace('\\', "/");
-        if cfg!(windows) { normalized.to_lowercase() } else { normalized }
-    });
+    let is_template = |id| doc.node(id).is_some_and(|node| matches!(node.kind, NodeKind::Layer { template: true, .. }));
+    let roots: Vec<NodeId> =
+        selected.into_iter().filter(|id| !doc.ancestry(*id).is_some_and(|parents| parents.into_iter().any(&is_template))).collect();
+    if roots.is_empty() {
+        return Err(bad(CMD, "select artwork outside template layers"));
+    }
+    if roots.len() > 256 {
+        return Err(bad(CMD, "send at most 256 selected roots at a time"));
+    }
+    let source_document = st.path.as_deref().map_or_else(
+        || format!("unsaved-session:{}:{}:{}", std::process::id(), st.uid, doc.title),
+        |path| {
+            let normalized = path.replace('\\', "/");
+            if cfg!(windows) { normalized.to_lowercase() } else { normalized }
+        },
+    );
     let mut results = Vec::new();
     let mut warnings = Vec::new();
     for id in roots {
@@ -106,16 +120,23 @@ fn send_request(port: u16, import: Value) -> std::result::Result<Value, String> 
     socket.set_write_timeout(Some(Duration::from_secs(30))).map_err(|e| e.to_string())?;
     let request = json!({"id":1,"method":"engine.execute","params":{"command":"bridge.import_svg","params":import}});
     let bytes = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
-    if bytes.len() + 1 > MAX_REQUEST { return Err("JSON transfer exceeds the 64 MiB bridge limit".into()); }
+    if bytes.len() + 1 > MAX_REQUEST {
+        return Err("JSON transfer exceeds the 64 MiB bridge limit".into());
+    }
     let probe = b"{\"id\":0,\"method\":\"automation.status\",\"params\":{}}\n";
     socket.write_all(probe).map_err(|e| format!("AniCraft preflight failed: {e}"))?;
     let mut status_line = String::new();
     BufReader::new(&socket).read_line(&mut status_line).map_err(|e| format!("AniCraft preflight response: {e}"))?;
     let status: Value = serde_json::from_str(&status_line).map_err(|e| format!("Invalid AniCraft preflight response: {e}"))?;
     let capabilities = status.get("result").ok_or("AniCraft did not return API capabilities")?;
-    let receiver_limit = capabilities.get("maxRequestBytes").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(LEGACY_REQUEST_LIMIT);
+    let receiver_limit =
+        capabilities.get("maxRequestBytes").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(LEGACY_REQUEST_LIMIT);
     if bytes.len() + 1 > receiver_limit {
-        return Err(format!("AniCraft permits {} MiB per request; this object needs {:.1} MiB", receiver_limit / (1024 * 1024), (bytes.len() + 1) as f64 / (1024.0 * 1024.0)));
+        return Err(format!(
+            "AniCraft permits {} MiB per request; this object needs {:.1} MiB",
+            receiver_limit / (1024 * 1024),
+            (bytes.len() + 1) as f64 / (1024.0 * 1024.0)
+        ));
     }
     if import_contains_image(&request) && capabilities.get("supportsEmbeddedImages") != Some(&Value::Bool(true)) {
         return Err("AniCraft does not advertise embedded-raster support".into());
@@ -128,9 +149,13 @@ fn send_request(port: u16, import: Value) -> std::result::Result<Value, String> 
     socket.write_all(b"\n").map_err(|e| format!("connection lost after {sent} bytes: {e}"))?;
     let mut reply = String::new();
     BufReader::new(socket).read_line(&mut reply).map_err(|e| format!("AniCraft response: {e}"))?;
-    if reply.is_empty() || reply.len() > 1024 * 1024 { return Err("AniCraft response is empty or too large".into()); }
+    if reply.is_empty() || reply.len() > 1024 * 1024 {
+        return Err("AniCraft response is empty or too large".into());
+    }
     let response: Value = serde_json::from_str(&reply).map_err(|e| format!("Invalid AniCraft response: {e}"))?;
-    if response.get("id") != Some(&json!(1)) { return Err("Unexpected response id from AniCraft".into()); }
+    if response.get("id") != Some(&json!(1)) {
+        return Err("Unexpected response id from AniCraft".into());
+    }
     if let Some(error) = response.get("error") {
         return Err(format!("AniCraft rejected the import: {}", error.get("message").and_then(Value::as_str).unwrap_or("unknown error")));
     }
@@ -138,6 +163,10 @@ fn send_request(port: u16, import: Value) -> std::result::Result<Value, String> 
 }
 
 fn import_contains_image(request: &Value) -> bool {
-    request.get("params").and_then(|value| value.get("params")).and_then(|value| value.get("svg"))
-        .and_then(Value::as_str).is_some_and(|svg| svg.contains("data:image/"))
+    request
+        .get("params")
+        .and_then(|value| value.get("params"))
+        .and_then(|value| value.get("svg"))
+        .and_then(Value::as_str)
+        .is_some_and(|svg| svg.contains("data:image/"))
 }

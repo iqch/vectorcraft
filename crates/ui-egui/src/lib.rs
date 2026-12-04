@@ -130,22 +130,22 @@ pub(crate) const DELTA_REVISION: &str = "VC.044";
 
 mod app;
 mod automation_ui;
+mod caches;
 mod extension_widgets;
 mod hydra;
 mod pose;
 mod pose_extract;
 mod remove_background;
-mod caches;
 mod services;
 
 pub use app::MAX_RECENT_FONTS;
 pub use caches::{CacheKey, CanvasCache, LivePaintGapsCache, Perf, PlacedKey, PrintTilingCache, SliceCache};
+#[cfg(not(target_arch = "wasm32"))]
+pub use services::ControlEndpoint;
 #[cfg(test)]
 pub(crate) use services::browsable_url;
 pub use services::{DownloadFn, ExistsFn, Inbox, ReadFn, SaveStreamFn, SaveWriteFn, ScreenDensity, ScreenPpi, Services, WriteFn};
 pub use ui_fonts::ui_fonts;
-#[cfg(not(target_arch = "wasm32"))]
-pub use services::ControlEndpoint;
 
 pub struct VectorcraftApp {
     pub session: Session,

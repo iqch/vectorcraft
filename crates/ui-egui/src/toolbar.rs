@@ -961,15 +961,14 @@ pub(crate) fn puppet_warp_panel(app: &mut VectorcraftApp, ctx: &egui::Context) {
             ui.add_enabled_ui(enabled, |ui| {
                 ui.horizontal(|ui| {
                     let label = ui.label(tl!("Method:"));
-                    egui::ComboBox::from_id_salt("puppet-warp-method")
-                        .selected_text(method.name())
-                        .show_ui(ui, |ui| {
-                            for candidate in Method::ALL {
-                                ui.selectable_value(&mut method, candidate, candidate.name());
-                            }
-                        })
-                        .response
-                        .labelled_by(label.id);
+                    crate::extension_widgets::select_value(
+                        ui,
+                        "puppet-warp-method",
+                        tl!("Method"),
+                        &mut method,
+                        &Method::ALL.into_iter().map(|m| (m, m.name().to_owned())).collect::<Vec<_>>(),
+                    )
+                    .labelled_by(label.id);
                 });
                 let response = ui.add(egui::Slider::new(&mut resolution, 8..=48).text(tl!("Mesh detail")));
                 if response.changed() {
@@ -991,10 +990,10 @@ pub(crate) fn puppet_warp_panel(app: &mut VectorcraftApp, ctx: &egui::Context) {
         if resolution != original_resolution {
             // Query and apply the same rest mesh so the overlay and artwork agree.
             if has_art {
-                if let Ok(params) = app.run("object.puppetWarp.pins", json!({"resolution":resolution,"expand":opts["expand"]})) {
-                    if app.run("object.puppetWarp", params).is_ok() {
-                        app.run("tool.setOption", json!({"key":"resolution","value":resolution})).ok();
-                    }
+                if let Ok(params) = app.run("object.puppetWarp.pins", json!({"resolution":resolution,"expand":opts["expand"]}))
+                    && app.run("object.puppetWarp", params).is_ok()
+                {
+                    app.run("tool.setOption", json!({"key":"resolution","value":resolution})).ok();
                 }
             } else {
                 app.run("tool.setOption", json!({"key":"resolution","value":resolution})).ok();
@@ -1006,4 +1005,3 @@ pub(crate) fn puppet_warp_panel(app: &mut VectorcraftApp, ctx: &egui::Context) {
         app.run("object.puppetWarp.reset", json!({"indices":selected,"expand":opts["expand"],"resolution":opts["resolution"]})).ok();
     }
 }
-

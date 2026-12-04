@@ -63,14 +63,7 @@ fn editing_debris_base_keeps_nurbs_selection_and_drag() {
     let mut session = Session::new();
     session.execute("file.new", &json!({"width":300,"height":200})).unwrap();
     let base = NodeId(
-        session
-            .execute(
-                "nurbs.create",
-                &json!({"controls":[{"x":20,"y":30},{"x":80,"y":120},{"x":180,"y":40}]}),
-            )
-            .unwrap()["id"]
-            .as_u64()
-            .unwrap(),
+        session.execute("nurbs.create", &json!({"controls":[{"x":20,"y":30},{"x":80,"y":120},{"x":180,"y":40}]})).unwrap()["id"].as_u64().unwrap(),
     );
     let source_id = NodeId(session.execute("shape.rectangle", &json!({"x":60,"y":60,"width":20,"height":12})).unwrap()["id"].as_u64().unwrap());
     session.execute("nurbs.debris.create", &json!({"base":base.0,"source":source_id.0})).unwrap();

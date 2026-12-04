@@ -728,7 +728,7 @@ pub(crate) fn pump(app: &mut VectorcraftApp, ctx: &egui::Context) {
                 .filter_map(|event| match event {
                     NamedPresetEvent::Create { name, .. } => {
                         let value = d.saved_presets().items().into_iter().find(|item| item.name == name).map(|item| item.value.clone())?;
-                        Some(PresetEdit::Save(name, value))
+                        Some(PresetEdit::Save(name, Box::new(value)))
                     }
                     NamedPresetEvent::Delete(name) => Some(PresetEdit::Delete(name)),
                     _ => None,
@@ -769,7 +769,7 @@ pub(crate) fn pump(app: &mut VectorcraftApp, ctx: &egui::Context) {
 /// A saved-preset edit of the dialog.
 enum PresetEdit {
     /// A preset made of the dialog's settings under this name.
-    Save(String, VcNewDocument),
+    Save(String, Box<VcNewDocument>),
     /// The preset of this name was deleted.
     Delete(String),
 }

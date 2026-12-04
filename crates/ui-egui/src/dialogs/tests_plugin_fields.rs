@@ -43,30 +43,36 @@ fn harness_of(id: &str, manifest: &str) -> Harness {
     app.run("file.new", json!({"width": 200, "height": 200})).unwrap();
     let wasm = wat::parse_str(tpl::module(manifest, tpl::ECHO, "", 1)).unwrap();
     app.run("plugin.install", json!({"dataBase64": vectorcraft_format::base64_encode(&wasm)})).unwrap();
-    let mut fonts = false;
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(900.0, 800.0)).build_ui_state(
+    let mut h = egui_kittest::Harness::builder().with_context_setup(crate::testing::install).with_size(egui::vec2(900.0, 800.0)).build_ui_state(
         move |ui, app: &mut VectorcraftApp| {
-            if !std::mem::replace(&mut fonts, true) {
-                crate::testing::install(ui.ctx());
-                return;
-            }
+            app.adopt_context(ui.ctx());
             // As the hosts run a frame: the tick (which opens the links asked for since the last), then the window.
             app.tick(ui.ctx());
             app.ui(ui);
         },
         app,
     );
-    h.run_steps(2);
+    frames(&mut h, 2);
     h.state_mut().run("plugin.dialog", json!({"id": id})).unwrap();
-    h.run_steps(4);
+    frames(&mut h, 4);
     h
+}
+
+/// Runs the host's input/output boundary for each pass, including dialog commands.
+fn frames(h: &mut Harness, count: usize) {
+    for _ in 0..count {
+        let ctx = h.ctx.clone();
+        craft::ui::shell::embed::before_input(&ctx, |out| h.state_mut().frame_input(out));
+        h.step();
+        crate::testing::run_fired(h.state_mut(), &ctx);
+    }
 }
 
 /// Sets `key` of the open dialog as `ui.dialog.set` does, then draws two frames.
 fn set(h: &mut Harness, key: &str, value: Value) -> Result<(), String> {
     let (ctx, id) = (h.ctx.clone(), top(h.state()).ok_or("no dialog is open")?);
     let done = h.state().dialogs().ok_or("no dialog host")?.with(|host| host.set_json_field(&ctx, id, key, value));
-    h.run_steps(2);
+    frames(h, 2);
     done
 }
 
@@ -149,8 +155,7 @@ fn the_help_button_opens_the_parameter_s_page() {
             dialog.get_by_label("Help").click();
         }
         // The click asks for the page in one frame, and the next frame's tick opens it.
-        h.step();
-        h.step();
+        frames(h, 2);
     };
     press(&mut h);
     assert_eq!(opened(&h), ["https://example.org/params/spacing"]);
@@ -246,13 +251,13 @@ fn an_open_plugin_dialog_follows_a_change_of_language() {
     assert_eq!(labels(&h), (true, false));
     set(&mut h, "size", json!(7)).unwrap();
     h.state_mut().session.prefs.interface_language = "de".into();
-    h.run_steps(2);
+    frames(&mut h, 2);
     let shown = labels(&h);
     let rows = super::form::plugin_params(vectorcraft_plugins::registry::get(id).unwrap().manifest(), &Map::new());
     let dialogs = h.state().dialogs().unwrap();
     let values = dialogs.with(|host| host.get::<HostedParamDialog>().map(|d| super::form::json_of(&rows, d.fields())));
     h.state_mut().session.prefs.interface_language = "en".into();
-    h.run_steps(2);
+    frames(&mut h, 2);
     remove(&mut h, id);
     assert_eq!(shown, (false, true), "the label in German");
     assert_eq!(values.unwrap()["size"].as_f64(), Some(7.0), "the value set before");

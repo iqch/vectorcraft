@@ -89,26 +89,38 @@ pub(crate) fn selected(app: &VectorcraftApp) -> Option<NodeId> {
     if doc.selection.objects.len() != 1 {
         return None;
     }
-    let id = doc.selection.objects.iter().next().copied()?;
+    let id = doc.selection.objects.first().copied()?;
     doc.doc.node(id).filter(|n| model::is_hydra(n)).map(|_| id)
 }
 
 fn choose_source(app: &mut VectorcraftApp, then: impl FnOnce(&mut VectorcraftApp, String) -> Result<Value, String> + 'static) -> Value {
-    if app.automation_asked() { return Value::Null; }
-    crate::file_asks::ask(app, PickRequest::open("hydra").filter("USD scene", &["usd", "usda", "usdc", "usdz"]), crate::file_asks::Owner::Document, move |app, picked| {
-        let Some(path) = picked.first_path() else { return Ok(Value::Null) };
-        then(app, path.to_string_lossy().into_owned())
-    })
+    if app.automation_asked() {
+        return Value::Null;
+    }
+    crate::file_asks::ask(
+        app,
+        PickRequest::open("hydra").filter("USD scene", &["usd", "usda", "usdc", "usdz"]),
+        crate::file_asks::Owner::Document,
+        move |app, picked| {
+            let Some(path) = picked.first_path() else { return Ok(Value::Null) };
+            then(app, path.to_string_lossy().into_owned())
+        },
+    )
 }
 
 pub(crate) fn command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
     match id {
         "hydra.new" => Some((|| {
             let Some(source) = p.get("scene").and_then(Value::as_str).map(str::to_owned) else {
-                if app.automation_asked() { return Err("An explicit USD scene path is required for automation".into()); }
+                if app.automation_asked() {
+                    return Err("An explicit USD scene path is required for automation".into());
+                }
                 app.hydra_rt.open = true;
                 let mut p = p.clone();
-                return Ok(choose_source(app, move |app, path| { p["scene"] = json!(path); app.run("hydra.new", p) }));
+                return Ok(choose_source(app, move |app, path| {
+                    p["scene"] = json!(path);
+                    app.run("hydra.new", p)
+                }));
             };
             let mut spec = p.get("spec").cloned().unwrap_or_else(|| json!({}));
             if !spec.is_object() {
@@ -474,10 +486,11 @@ fn pump_live(app: &mut VectorcraftApp, ctx: &egui::Context) {
         app.hydra_rt.message = e;
         return;
     }
-    if let Some((document, id, signature, _)) = &mut app.hydra_rt.draft {
-        if *document == pending.document && *id == pending.object.0 {
-            *signature = pending.spec.signature().unwrap_or_default();
-        }
+    if let Some((document, id, signature, _)) = &mut app.hydra_rt.draft
+        && *document == pending.document
+        && *id == pending.object.0
+    {
+        *signature = pending.spec.signature().unwrap_or_default();
     }
     app.hydra_rt.last_live = now;
     if let Err(e) = start(app, pending.object, "render") {
@@ -551,10 +564,10 @@ pub(crate) fn properties(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId
         app.hydra_rt.open = true;
     }
     ui.horizontal(|ui| {
-        if ui.button("Render").clicked() {
-            if let Err(e) = start(app, id, "render") {
-                app.hydra_rt.message = e;
-            }
+        if ui.button("Render").clicked()
+            && let Err(e) = start(app, id, "render")
+        {
+            app.hydra_rt.message = e;
         }
         if is_running(app) && ui.button("Cancel").clicked() {
             cancel(app);
@@ -576,7 +589,10 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     ui.add_sized([ui.available_width() - 220.0, 24.0], egui::TextEdit::singleline(&mut app.hydra_rt.source));
                     if ui.button("Choose USD…").clicked() {
-                        choose_source(app, |app, path| { app.hydra_rt.source = path; Ok(Value::Null) });
+                        choose_source(app, |app, path| {
+                            app.hydra_rt.source = path;
+                            Ok(Value::Null)
+                        });
                     }
                     if ui.button("Create").clicked() {
                         let path = app.hydra_rt.source.clone();
@@ -707,15 +723,19 @@ fn view_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, config
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(egui::vec2(200.0, image_height), egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.label(egui::RichText::new("Camera").strong());
-            egui::ComboBox::from_id_salt("hydra-camera")
-                .width(185.0)
-                .selected_text(if config.camera.is_empty() { "Free View" } else { &config.camera })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut config.camera, String::new(), "Free View");
-                    for camera in info.get("cameras").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-                        ui.selectable_value(&mut config.camera, camera.to_string(), camera);
-                    }
-                });
+            {
+                let options: Vec<_> = std::iter::once((String::new(), "Free View".to_owned()))
+                    .chain(
+                        info.get("cameras")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .map(|name| (name.to_owned(), name.to_owned())),
+                    )
+                    .collect();
+                crate::extension_widgets::select_value(ui, "hydra-camera", "Camera", &mut config.camera, &options)
+            };
             ui.add_enabled_ui(config.camera.is_empty(), |ui| {
                 if ui.checkbox(&mut config.frame_scene, "Frame Scene").changed() && !config.frame_scene {
                     if let Some(distance) = info.get("resolvedDistance").and_then(Value::as_f64) {
@@ -800,18 +820,21 @@ fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, confi
     });
     ui.horizontal(|ui| {
         ui.label("Renderer");
-        egui::ComboBox::from_id_salt("hydra-renderer").width(260.0).selected_text(&config.renderer).show_ui(ui, |ui| {
-            for renderer in info.get("renderers").and_then(Value::as_array).into_iter().flatten() {
-                if let Some(id) = renderer.get("id").and_then(Value::as_str) {
-                    if ui
-                        .selectable_value(&mut config.renderer, id.to_string(), renderer.get("label").and_then(Value::as_str).unwrap_or(id))
-                        .changed()
-                    {
-                        config.renderer_settings.clear();
-                    }
-                }
+        {
+            let options: Vec<_> = info
+                .get("renderers")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|r| {
+                    let id = r.get("id")?.as_str()?;
+                    Some((id.to_owned(), r.get("label").and_then(Value::as_str).unwrap_or(id).to_owned()))
+                })
+                .collect();
+            if crate::extension_widgets::select_value(ui, "hydra-renderer", "Renderer", &mut config.renderer, &options).changed() {
+                config.renderer_settings.clear();
             }
-        });
+        };
         ui.label("Size, px");
         ui.add(egui::DragValue::new(&mut config.width).range(1..=16384));
         ui.label("×");
@@ -829,8 +852,12 @@ fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, confi
     ui.horizontal(|ui| {
         ui.label("Detail");
         ui.add(egui::Slider::new(&mut config.complexity, 1.0..=2.0).step_by(0.05));
-        egui::ComboBox::from_label("Mode").selected_text(&config.draw_mode).show_ui(ui, |ui| {
-            for (id, label) in [
+        crate::extension_widgets::select_value(
+            ui,
+            "hydra-mode",
+            "Mode",
+            &mut config.draw_mode,
+            &[
                 ("smooth", "Smooth"),
                 ("flat", "Flat Shading"),
                 ("wireframe", "Wireframe"),
@@ -839,20 +866,23 @@ fn scene_controls(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, confi
                 ("geometry", "Geometry"),
                 ("geometryFlat", "Geometry: Flat"),
                 ("geometrySmooth", "Geometry: Smooth"),
-            ] {
-                ui.selectable_value(&mut config.draw_mode, id.into(), label);
-            }
-        });
+            ]
+            .into_iter()
+            .map(|(id, name)| (id.to_owned(), name.to_owned()))
+            .collect::<Vec<_>>(),
+        );
     });
     ui.horizontal(|ui| {
         ui.checkbox(&mut config.lighting, "Lighting");
         ui.checkbox(&mut config.scene_materials, "USD Materials");
         ui.checkbox(&mut config.scene_lights, "USD Lights");
-        egui::ComboBox::from_label("Culling").selected_text(&config.cull_style).show_ui(ui, |ui| {
-            for id in ["none", "back", "front", "backUnlessDoubleSided"] {
-                ui.selectable_value(&mut config.cull_style, id.into(), id);
-            }
-        });
+        crate::extension_widgets::select_value(
+            ui,
+            "hydra-culling",
+            "Culling",
+            &mut config.cull_style,
+            &["none", "back", "front", "backUnlessDoubleSided"].into_iter().map(|id| (id.to_owned(), id.to_owned())).collect::<Vec<_>>(),
+        );
     });
     ui.horizontal(|ui| {
         ui.label("Purpose");
@@ -921,12 +951,11 @@ fn delegate_controls(ui: &mut egui::Ui, config: &mut Spec, info: &Value) {
                             {
                                 *n = v.into();
                             }
-                        } else if let Some(mut v) = n.as_f64() {
-                            if ui.add(egui::DragValue::new(&mut v).speed(0.01)).changed() {
-                                if let Some(v) = serde_json::Number::from_f64(v) {
-                                    *n = v;
-                                }
-                            }
+                        } else if let Some(mut v) = n.as_f64()
+                            && ui.add(egui::DragValue::new(&mut v).speed(0.01)).changed()
+                            && let Some(v) = serde_json::Number::from_f64(v)
+                        {
+                            *n = v;
                         }
                     }
                     Value::String(v) => {
@@ -1044,17 +1073,17 @@ fn preview(app: &mut VectorcraftApp, ui: &mut egui::Ui, id: NodeId, size: egui::
         // A cached object may have been relinked to arbitrary image bytes.
         let dimensions =
             image::ImageReader::new(std::io::Cursor::new(bytes.as_slice())).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
-        if dimensions.is_some_and(|(w, h)| w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 16_777_216) {
-            if let Ok(image) = image::load_from_memory(&bytes) {
-                let image = image.to_rgba8();
-                let size = [image.width() as usize, image.height() as usize];
-                app.hydra_rt.preview = Some(ui.ctx().load_texture(
-                    "hydra-preview",
-                    egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
-                    egui::TextureOptions::LINEAR,
-                ));
-                app.hydra_rt.preview_key = key;
-            }
+        if dimensions.is_some_and(|(w, h)| w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 16_777_216)
+            && let Ok(image) = image::load_from_memory(&bytes)
+        {
+            let image = image.to_rgba8();
+            let size = [image.width() as usize, image.height() as usize];
+            app.hydra_rt.preview = Some(ui.ctx().load_texture(
+                "hydra-preview",
+                egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
+                egui::TextureOptions::LINEAR,
+            ));
+            app.hydra_rt.preview_key = key;
         }
     }
     if let Some(texture) = &app.hydra_rt.preview {

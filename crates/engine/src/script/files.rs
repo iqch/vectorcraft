@@ -929,6 +929,19 @@ impl Disk {
 }
 
 /// The real path `real` as the grants file and the report give it.
+/// A Windows File.absoluteURI drive path used by $.evalFile. Keep parent components
+/// in the result so ScriptScope still rejects them before any read.
+pub(crate) fn include_path(value: &str) -> std::path::PathBuf {
+    if cfg!(windows) {
+        let text = decode(value);
+        let bytes = text.as_bytes();
+        if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b'/' {
+            return std::path::PathBuf::from(format!("{}:{}", char::from(bytes[1].to_ascii_uppercase()), text[2..].replace('/', "\\")));
+        }
+    }
+    std::path::PathBuf::from(value)
+}
+
 fn shown(real: &Path) -> String {
     crate::cmd::findfiles::plain(real.to_path_buf()).to_string_lossy().into_owned()
 }
@@ -2050,7 +2063,7 @@ fn xmp_write(host: &Host, a: &[Data]) -> Result<Data, HostError> {
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let temp_name = |n: u32| target.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()));
     let first = temp_name(0);
-    let temp_allowed = disk.target(&first.to_string_lossy(), false).is_ok_and(|t| t == first);
+    let temp_allowed = disk.target(&shown(&first), false).is_ok_and(|t| t == first);
     // A safe update writes only through a temporary file.
     if safely && !temp_allowed {
         return Ok(error(WRITE_FAILED));
@@ -2063,7 +2076,7 @@ fn xmp_write(host: &Host, a: &[Data]) -> Result<Data, HostError> {
         // The temporary file takes a name no file or link has, so only the sidecar is replaced; when
         // none of the names is free the sidecar is left as it is.
         // Each name is checked against the places the run may write before it is made.
-        let allowed = |t: &Path| disk.target(&t.to_string_lossy(), false).is_ok_and(|r| r == t);
+        let allowed = |t: &Path| disk.target(&shown(t), false).is_ok_and(|r| r == t);
         let new_file = |t: &Path| {
             let mut options = std::fs::OpenOptions::new();
             options.write(true).create_new(true);

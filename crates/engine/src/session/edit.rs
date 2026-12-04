@@ -245,9 +245,15 @@ impl Session {
         let record = if st.selection_record().is_some() { st.selection_record.take() } else { None };
         f(&st.doc, &mut st.selection);
         // Pose artwork is generated: select the procedural owner, never loose bones.
+        let previous: std::collections::HashSet<_> = before.iter().copied().collect();
         let mut seen = std::collections::BTreeSet::new();
-        st.selection.objects =
-            st.selection.objects.iter().map(|id| vectorcraft_doc::pose::owner(&st.doc, *id).unwrap_or(*id)).filter(|id| seen.insert(*id)).collect();
+        st.selection.objects = st
+            .selection
+            .objects
+            .iter()
+            .map(|id| if previous.contains(id) { *id } else { vectorcraft_doc::pose::owner(&st.doc, *id).unwrap_or(*id) })
+            .filter(|id| seen.insert(*id))
+            .collect();
         st.selection.anchors.retain(|id, _| vectorcraft_doc::pose::owner(&st.doc, *id).is_none());
         st.selection.segments.retain(|id, _| vectorcraft_doc::pose::owner(&st.doc, *id).is_none());
         // Objects this checked in the same document, kept in their order, with Lock Guides as it

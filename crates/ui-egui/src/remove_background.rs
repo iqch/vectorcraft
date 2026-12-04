@@ -159,26 +159,34 @@ mod native {
                     .map(|m| (m.name.clone(), m.rank.clone(), resolve(&app.remove_background_rt, m).is_some()))
                     .collect();
                 let label = names.get(app.remove_background_rt.selected).map_or("Choose model", |m| m.0.as_str());
-                egui::ComboBox::from_id_salt("remove-background-model").selected_text(label).show_ui(ui, |ui| {
-                    for (i, (name, rank, found)) in names.iter().enumerate() {
-                        ui.add_enabled_ui(*found && !busy, |ui| {
-                            ui.selectable_value(&mut app.remove_background_rt.selected, i, name).on_hover_text(format!(
+                {
+                    use craft::ui::contract::Entry;
+                    let entries: Vec<_> = names
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (name, rank, found))| {
+                            let entry = Entry::new(i, name.clone()).description(format!(
                                 "{rank}; {}",
                                 if *found { "model found" } else { "file missing: check VECTORCRAFT_MODELS_PATHS" }
                             ));
-                        });
+                            if *found { entry.enabled(!busy) } else { entry.disabled_reason("Model file is missing: check VECTORCRAFT_MODELS_PATHS") }
+                        })
+                        .collect();
+                    let (_, chosen) =
+                        crate::extension_widgets::choice(ui, "remove-background-model", label, app.remove_background_rt.selected, &entries);
+                    if let Some(chosen) = chosen {
+                        app.remove_background_rt.selected = chosen;
                     }
-                });
+                };
                 ui.add_enabled_ui(!busy, |ui| {
                     ui.horizontal(|ui| {
                         ui.label("Device");
-                        egui::ComboBox::from_id_salt("remove-background-device").selected_text(app.remove_background_rt.device.clone()).show_ui(
+                        crate::extension_widgets::select_value(
                             ui,
-                            |ui| {
-                                for device in ["cpu", "cuda", "directml"] {
-                                    ui.selectable_value(&mut app.remove_background_rt.device, device.into(), device);
-                                }
-                            },
+                            "remove-background-device",
+                            "Device",
+                            &mut app.remove_background_rt.device,
+                            &["cpu", "cuda", "directml"].into_iter().map(|id| (id.to_owned(), id.to_owned())).collect::<Vec<_>>(),
                         );
                     });
                     ui.horizontal(|ui| {
@@ -244,7 +252,9 @@ mod native {
         }
     }
     fn start(app: &mut VectorcraftApp, params: &Value) -> Result<Value, String> {
-        if crate::pose_extract::running(app){return Err("A Pose ONNX operation is still running".into());}
+        if crate::pose_extract::running(app) {
+            return Err("A Pose ONNX operation is still running".into());
+        }
         if app.remove_background_rt.job.is_some() {
             return Err("Background removal is already running".into());
         }

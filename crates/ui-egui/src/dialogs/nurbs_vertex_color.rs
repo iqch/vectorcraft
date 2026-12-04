@@ -1,11 +1,11 @@
 //! Full RGBA picker for an editable NURBS control, with one preview transaction.
 use super::preview::LivePreview;
+use crate::VectorcraftApp;
 use craft::ui::contract::Bind;
 use craft::ui::dialog::{DialogId, DialogResult, DialogStack, HeldAnswer, HeldOk, StackDialog, dialog_id};
 use craft::ui::patterns::form_dialogs::FormDialog;
-use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::env::Label;
-use crate::VectorcraftApp;
+use craft::ui::runtime::overlay::CloseReason;
 use serde_json::{Value, json};
 use vectorcraft_doc::{LiveShape, NodeId, NodeKind, nurbs_color::ColorStroke};
 use vectorcraft_geom::nurbs::NurbsPath;
@@ -24,7 +24,7 @@ fn fields(app: &VectorcraftApp, p: &Value) -> Result<serde_json::Map<String, Val
     let path: Vec<String> = serde_json::from_value(p.get("path").cloned().unwrap_or(json!([]))).map_err(|e| e.to_string())?;
     let rgba = curve.source_at(&path).ok_or("missing pasted source")?.controls().get(index).ok_or("missing control")?.color.map(|v| v as f32);
     let fields = json!({"id":id,"index":index,"uid":st.uid,"curve":curve,"rgba":rgba,"original":rgba,"path":path,"color_stroke":color_stroke});
-    Ok(fields.as_object().expect("object fields").clone())
+    fields.as_object().cloned().ok_or_else(|| "Invalid NURBS color fields".to_owned())
 }
 fn params(app: &VectorcraftApp, fields: &serde_json::Map<String, Value>) -> Result<Value, String> {
     if app.session.active().map(|s| s.uid) != fields.get("uid").and_then(Value::as_u64) {
@@ -72,44 +72,78 @@ pub(super) fn open(app: &mut VectorcraftApp, p: &Value) -> Result<(), String> {
 
 impl StackDialog for VertexDialog {
     type Result = serde_json::Map<String, Value>;
-    fn id(&self) -> DialogId { self.id }
-    fn key(&self) -> Option<&str> { Some(KIND) }
+    fn id(&self) -> DialogId {
+        self.id
+    }
+    fn key(&self) -> Option<&str> {
+        Some(KIND)
+    }
     fn show(&mut self, ui: &mut egui::Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         let finish = self.held.is_accepted() && !craft::ui::runtime::measure::active(ui.ctx());
         let refusal = self.held.refusal().map(|(r, f)| (r.clone(), f.clone()));
         let shown = FormDialog::new(Label::from("NURBS vertex color".to_owned()), Bind::bound(&mut self.fields))
-            .opened(Bind::bound(&mut self.open)).accept_stays_open(true).ok_enabled(!self.held.is_waiting())
+            .opened(Bind::bound(&mut self.open))
+            .accept_stays_open(true)
+            .ok_enabled(!self.held.is_waiting())
             .show(ui, |ui, form, fields| {
                 ui.label(format!("Control {}", fields.get("index").and_then(Value::as_u64).unwrap_or(0) + 1));
                 if let Ok(mut rgba) = serde_json::from_value::<[f32; 4]>(fields.get("rgba").cloned().unwrap_or(Value::Null)) {
                     let mut hsv = egui::ecolor::Hsva::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
-                    if egui::color_picker::color_picker_hsva_2d(ui, &mut hsv, egui::color_picker::Alpha::OnlyBlend) { rgba = hsv.to_rgba_unmultiplied(); }
-                    for (i, label) in ["R", "G", "B", "Alpha"].iter().enumerate() { ui.add(egui::Slider::new(&mut rgba[i], 0.0..=1.0).text(*label)); }
+                    if egui::color_picker::color_picker_hsva_2d(ui, &mut hsv, egui::color_picker::Alpha::OnlyBlend) {
+                        rgba = hsv.to_rgba_unmultiplied();
+                    }
+                    for (i, label) in ["R", "G", "B", "Alpha"].iter().enumerate() {
+                        ui.add(egui::Slider::new(&mut rgba[i], 0.0..=1.0).text(*label));
+                    }
                     fields.insert("rgba".into(), json!(rgba));
                 }
-                if let Some((reason, refused)) = &refusal && refused == fields {
+                if let Some((reason, refused)) = &refusal
+                    && refused == fields
+                {
                     use craft::ui::contract::Show as _;
-                    craft::ui::notices::Notice::new(craft::theme::variant::Tone::Bad, reason.clone()).layout(craft::ui::notices::NoticeLayout::Inline).show(ui);
+                    craft::ui::notices::Notice::new(craft::theme::variant::Tone::Bad, reason.clone())
+                        .layout(craft::ui::notices::NoticeLayout::Inline)
+                        .show(ui);
                 }
-                if finish { form.request_close_as(CloseReason::Activated); }
+                if finish {
+                    form.request_close_as(CloseReason::Activated);
+                }
                 true
             });
-        if self.held.refusal().is_some_and(|(_, f)| f != &self.fields) { self.held.clear_refusal(); }
-        if shown.picked == Some(0) && !self.held.is_waiting() { self.held.file(self.fields.clone()); }
-        if finish && shown.closed == Some(CloseReason::Activated) { return Some(self.held.finish().map_or(DialogResult::Cancel, DialogResult::Ok)); }
+        if self.held.refusal().is_some_and(|(_, f)| f != &self.fields) {
+            self.held.clear_refusal();
+        }
+        if shown.picked == Some(0) && !self.held.is_waiting() {
+            self.held.file(self.fields.clone());
+        }
+        if finish && shown.closed == Some(CloseReason::Activated) {
+            return Some(self.held.finish().map_or(DialogResult::Cancel, DialogResult::Ok));
+        }
         shown.closed.map(|_| DialogResult::Cancel)
     }
     fn confirm(&mut self, _: &egui::Context) -> Option<Self::Result> {
-        if self.held.is_accepted() { return self.held.finish(); }
-        if !self.held.is_waiting() { self.held.file(self.fields.clone()); }
+        if self.held.is_accepted() {
+            return self.held.finish();
+        }
+        if !self.held.is_waiting() {
+            self.held.file(self.fields.clone());
+        }
         None
     }
-    fn held_state(&self) -> Option<HeldOk> { self.held.state() }
-    fn json_fields(&self) -> Option<Value> { Some(Value::Object(self.fields.clone())) }
+    fn held_state(&self) -> Option<HeldOk> {
+        self.held.state()
+    }
+    fn json_fields(&self) -> Option<Value> {
+        Some(Value::Object(self.fields.clone()))
+    }
     fn set_json_field(&mut self, _: &egui::Context, field: &str, value: Value) -> Result<(), String> {
-        if field != "rgba" { return Err("only RGBA is editable".into()); }
+        if field != "rgba" {
+            return Err("only RGBA is editable".into());
+        }
         let rgba: [f32; 4] = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
-        if rgba.iter().any(|v| !v.is_finite() || !(0.0..=1.0).contains(v)) { return Err("RGBA must be in [0,1]".into()); }
+        if rgba.iter().any(|v| !v.is_finite() || !(0.0..=1.0).contains(v)) {
+            return Err("RGBA must be in [0,1]".into());
+        }
         self.fields.insert(field.into(), value);
         Ok(())
     }
@@ -128,22 +162,37 @@ pub(crate) fn pump(app: &mut VectorcraftApp, ctx: &egui::Context) {
     let active = app.session.active().map(|s| s.uid);
     if let Some((fields, answer, accepted)) = state {
         let uid = fields.get("uid").and_then(Value::as_u64);
-        if rt.uid != uid { rt = Runtime { uid, preview: LivePreview::default() }; }
+        if rt.uid != uid {
+            rt = Runtime { uid, preview: LivePreview::default() };
+        }
         if let Some(answer) = answer {
             let verdict = params(app, &answer).and_then(|p| {
                 if answer.get("rgba") == answer.get("original") {
                     rt.preview.clone().cancel(app);
                     Ok(())
-                } else { rt.preview.clone().commit(app, "nurbs.update", p).map(drop) }
+                } else {
+                    rt.preview.clone().commit(app, "nurbs.update", p).map(drop)
+                }
             });
-            if verdict.is_ok() { rt.preview = LivePreview::default(); }
-            dialogs.with(|h| if let Some(d) = h.get_mut::<VertexDialog>() { d.held.answer(verdict.map_err(Label::from)); });
+            if verdict.is_ok() {
+                rt.preview = LivePreview::default();
+            }
+            dialogs.with(|h| {
+                if let Some(d) = h.get_mut::<VertexDialog>() {
+                    d.held.answer(verdict.map_err(Label::from));
+                }
+            });
             ctx.request_repaint();
-        } else if !accepted && uid == active && let Ok(p) = params(app, &fields) {
+        } else if !accepted
+            && uid == active
+            && let Ok(p) = params(app, &fields)
+        {
             rt.preview.run(app, fields.get("rgba") != fields.get("original"), "NURBS Vertex Color", "nurbs.update", &p);
         }
     } else {
-        if rt.uid.is_some() && rt.uid == active { rt.preview.cancel(app); }
+        if rt.uid.is_some() && rt.uid == active {
+            rt.preview.cancel(app);
+        }
         rt = Runtime::default();
     }
     app.nurbs_vertex_color_rt = rt;

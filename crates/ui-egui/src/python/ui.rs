@@ -1,5 +1,7 @@
 //! Session UI resources exposed by the Python host. No Qt dependency for static icons.
-use super::*;
+use super::{
+    Bound, HOST, Path, PathBuf, PyModule, PyModuleMethods, PyResult, PyRuntimeError, PyValueError, VectorcraftApp, host, pyfunction, wrap_pyfunction,
+};
 use std::sync::Arc;
 
 type Rgba = (u8, u8, u8, u8);
@@ -268,12 +270,19 @@ pub(super) fn item_image(id: u64, ctx: &egui::Context) -> Option<egui::Image<'st
     HOST.with(|h| h.borrow_mut().items.iter_mut().find(|i| i.id == id).and_then(|i| i.image.as_mut()).map(|icon| icon.image(ctx, 16.0)))
 }
 
-/// The right end of the existing hint bar; reserve room for its text on the left.
-pub fn indicator(ui: &mut egui::Ui) {
+/// The hint text's remaining area and the indicator's painted bounds.
+pub struct IndicatorLayout {
+    pub text: egui::Rect,
+    pub icon: Option<egui::Rect>,
+}
+
+/// Paints at the right end without changing the enclosing bar's minimum width.
+pub fn indicator(ui: &mut egui::Ui) -> IndicatorLayout {
     let available = ui.available_rect_before_wrap();
+    let mut layout = IndicatorLayout { text: available, icon: None };
     let size = (available.height() - 4.0).clamp(0.0, 24.0).min(available.width());
     if size <= 0.0 {
-        return;
+        return layout;
     }
     let content = HOST.with(|h| {
         let mut h = h.borrow_mut();
@@ -287,10 +296,13 @@ pub fn indicator(ui: &mut egui::Ui) {
     if let Some((image, tooltip)) = content {
         let center = egui::pos2(available.right() - size * 0.5, available.center().y);
         let rect = egui::Rect::from_center_size(center, egui::vec2(size, size));
-        image.paint_at(ui, rect);
-        ui.interact(rect, ui.scope_id().with("python-status-icon"), egui::Sense::hover()).on_hover_text(tooltip);
-        ui.set_max_width((available.width() - size - 8.0).max(0.0));
+        let icon_ui = ui.new_child(egui::UiBuilder::new().id_salt("python-status-icon").max_rect(rect));
+        image.paint_at(&icon_ui, rect);
+        icon_ui.interact(rect, icon_ui.scope_id().with("hover"), egui::Sense::hover()).on_hover_text(tooltip);
+        layout.text.max.x = (rect.left() - 8.0).max(available.left());
+        layout.icon = Some(rect);
     }
+    layout
 }
 
 pub(super) fn refresh_window(app: &VectorcraftApp) {
@@ -306,6 +318,7 @@ pub(super) fn repaint(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::python::Host;
     #[test]
     fn emoji_icons_are_glyphs_and_asset_names_are_files() {
         for name in ["🐍", "⚙️", "👩‍💻", "👍🏽"] {
@@ -351,13 +364,18 @@ mod tests {
         let mut readouts = egui::Rect::NOTHING;
         let mut dock = egui::Rect::NOTHING;
         let mut text_right = 0.0;
+        let mut icon_left = 0.0;
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             readouts = egui::Panel::bottom("test-readouts").exact_size(24.0).show(ui, |_| {}).response.rect;
             hints = egui::Panel::bottom("test-hints")
                 .exact_size(28.0)
                 .show(ui, |ui| {
-                    indicator(ui);
-                    text_right = ui.max_rect().right();
+                    let area = indicator(ui);
+                    icon_left = area.icon.expect("the indicator is visible").left();
+                    let response = ui.scope_builder(egui::UiBuilder::new().max_rect(area.text), |ui| {
+                        ui.add(egui::Label::new("Hint text ".repeat(2048)).truncate())
+                    });
+                    text_right = response.inner.rect.right();
                 })
                 .response
                 .rect;
@@ -369,7 +387,7 @@ mod tests {
         assert!(hints.bottom() <= readouts.top());
         assert!(dock.bottom() <= hints.top());
         assert!((dock.width() - hints.width()).abs() < 1.0);
-        assert!(text_right < hints.right() - 24.0);
+        assert!(text_right < icon_left, "hint text leaves a gap before the indicator");
         HOST.with(|h| *h.borrow_mut() = Host::default());
     }
     #[test]

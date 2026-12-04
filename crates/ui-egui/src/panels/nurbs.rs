@@ -11,6 +11,7 @@ pub(crate) mod areas;
 #[path = "nurbs/color.rs"]
 mod color;
 mod debris;
+pub(crate) mod json;
 #[path = "nurbs/range.rs"]
 mod range;
 mod region;
@@ -138,6 +139,7 @@ fn changed_model(root: &NurbsPath, state: &State, remove: bool) -> Result<NurbsP
     root.replace_source_at(parent_path, parent).map_err(|e| e.to_string())
 }
 pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
+    json::show(app, ui);
     if sdf_meta::show(app, ui) {
         return;
     }

@@ -57,7 +57,10 @@ fn listed_name(n: &Node, xml_id: bool, lang: crate::i18n::Lang) -> String {
 }
 
 fn nurbs_problem(n: &Node, doc: Option<&Document>) -> Option<String> {
-    n.extras().nurbs_region.as_deref().and_then(|region| doc.and_then(|doc| region.problem(doc)))
+    n.extras()
+        .nurbs_region
+        .as_deref()
+        .and_then(|region| doc.and_then(|doc| region.problem(doc)))
         .or_else(|| n.extras().nurbs_debris.as_deref().and_then(|debris| debris.error.clone()))
 }
 

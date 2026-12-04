@@ -368,7 +368,7 @@ fn load_into(p: &Value, cmd: &str, board: Option<Rect>, link_pdf: bool, slices_o
             return Err(bad(
                 cmd,
                 format!(
-                    "{name}: only this Affinity file's embedded preview could be read; use File > Open to see it with its warning, or export SVG or PDF from Affinity before placing"
+                    "{name}: only this Affinity file's embedded preview could be read; use File › Open to see it with its warning, or export SVG or PDF from Affinity before placing"
                 ),
             ));
         }

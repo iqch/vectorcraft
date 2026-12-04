@@ -123,7 +123,9 @@ pub(crate) fn tick(app: &mut VectorcraftApp, ctx: &egui::Context) {
         }
         let Some(updater) = app.updates_rt.updater.as_mut() else { return };
         updater.tick(ctx);
-        if !app.updates_rt.interactive { return; }
+        if !app.updates_rt.interactive {
+            return;
+        }
         // An installation, and the close for a ready update, wait for unsaved and running work.
         let safe = safe_to_close(app);
         let Some(dialogs) = app.dialogs() else { return };
@@ -168,7 +170,9 @@ pub(crate) fn pump(app: &mut VectorcraftApp, ctx: &egui::Context) {
     {
         let Some(dialogs) = app.dialogs() else { return };
         let Some(updater) = app.updates_rt.updater.as_mut() else { return };
-        if !app.updates_rt.interactive { return; }
+        if !app.updates_rt.interactive {
+            return;
+        }
         let status = updater.status().clone();
         let prompt_open = updater.prompt_open();
         let (answered, modal) = dialogs.with(|h| {
@@ -223,6 +227,16 @@ pub(crate) fn close_dialogs_for_test(app: &mut VectorcraftApp) {
             h.cancel::<UpdateCheckDialog>(&ctx);
         });
     }
+}
+
+pub(crate) fn badge(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if !app.updates_rt.interactive && app.updates_rt.updater.as_ref().is_some_and(|u| u.prompt_open()) && ui.button("Update available").clicked() {
+        app.updates_rt.interactive = true;
+        ui.ctx().request_repaint();
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (app, ui);
 }
 
 #[cfg(test)]
@@ -428,14 +442,4 @@ mod tests {
         assert!(!safe_to_close(&app), "a tool's edit");
         crate::unsaved::finish_pending(&mut app);
     }
-}
-
-pub(crate) fn badge(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
-    #[cfg(not(target_arch = "wasm32"))]
-    if !app.updates_rt.interactive && app.updates_rt.updater.as_ref().is_some_and(|u| u.prompt_open()) && ui.button("Update available").clicked() {
-        app.updates_rt.interactive = true;
-        ui.ctx().request_repaint();
-    }
-    #[cfg(target_arch = "wasm32")]
-    let _ = (app, ui);
 }

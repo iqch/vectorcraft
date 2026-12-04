@@ -271,15 +271,19 @@ pub fn hint_bar(app: &mut VectorcraftApp, ui: &mut Ui) {
     };
     Bar::new(tl!("Help Bar"), BarKind::Status).show(ui, |ui, _| {
         #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
-        crate::python::ui::indicator(ui);
-        Icon::new(IconSpec::svg(IconId::new("dc-help"))).size(ControlSize::Md).show(ui);
-        let spans = segments
-            .iter()
-            .map(|(text, bold)| {
-                let span = Span::new(text.clone());
-                if *bold { span.strong() } else { span }
-            })
-            .collect();
-        Text::styled(spans).elide(Elide::End).show(ui);
+        let text_rect = crate::python::ui::indicator(ui).text;
+        #[cfg(not(all(feature = "python", not(target_arch = "wasm32"))))]
+        let text_rect = ui.available_rect_before_wrap();
+        ui.scope_builder(egui::UiBuilder::new().id_salt("hint-text").max_rect(text_rect), |ui| {
+            Icon::new(IconSpec::svg(IconId::new("dc-help"))).size(ControlSize::Md).show(ui);
+            let spans = segments
+                .iter()
+                .map(|(text, bold)| {
+                    let span = Span::new(text.clone());
+                    if *bold { span.strong() } else { span }
+                })
+                .collect();
+            Text::styled(spans).elide(Elide::End).show(ui);
+        });
     });
 }

@@ -1105,11 +1105,10 @@ fn hit_test_walk(doc: &Document, p: Point, opt: HitOptions, skip: &dyn Fn(NodeId
         // including older files which stored a Pose as a non-layer root.
         if let Some(index) =
             h.ancestry.iter().position(|id| doc.node(*id).is_some_and(|n| n.extras().pose.is_some() || n.extras().sdf_meta.is_some()))
+            && let Some(id) = h.ancestry.get(index).copied()
         {
-            if let Some(id) = h.ancestry.get(index).copied() {
-                h.leaf = id;
-                h.ancestry.truncate(index + 1);
-            }
+            h.leaf = id;
+            h.ancestry.truncate(index + 1);
         }
         h.contents_of = h.ancestry.iter().rev().copied().find(|a| doc.node(*a).is_some_and(edits_contents));
         h.layers = h.ancestry.iter().take_while(|a| doc.node(**a).is_some_and(Node::is_layer)).count();

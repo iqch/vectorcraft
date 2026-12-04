@@ -605,15 +605,15 @@ fn layout(d: &mut ScriptUiDialog) {
         } else {
             own_size(node)
         };
-        for axis in 0..2 {
+        for (axis, value) in s.iter_mut().enumerate() {
             if let Some(v) = node.size[axis] {
-                s[axis] = v;
+                *value = v;
             }
             if let Some(v) = node.min_size[axis] {
-                s[axis] = s[axis].max(v);
+                *value = (*value).max(v);
             }
             if let Some(v) = node.max_size[axis] {
-                s[axis] = s[axis].min(v);
+                *value = (*value).min(v);
             }
         }
         if let Some(b) = node.bounds {
@@ -622,7 +622,7 @@ fn layout(d: &mut ScriptUiDialog) {
         size[i] = [s[0].clamp(0.0, MAX_EXTENT), s[1].clamp(0.0, MAX_EXTENT)];
     }
     d.nodes[0].rect = UiRect { x: 0.0, y: 0.0, w: size[0][0], h: size[0][1] };
-    for i in 0..n {
+    for (i, children) in kids.iter().enumerate() {
         if !d.nodes[i].kind.container() {
             continue;
         }
@@ -631,7 +631,7 @@ fn layout(d: &mut ScriptUiDialog) {
         let (x, y) = (node.rect.x + l, node.rect.y + t);
         let (cw, ch) = ((node.rect.w - l - r).max(0.0), (node.rect.h - t - b).max(0.0));
         let mut cursor = 0.0f32;
-        for &k in &kids[i] {
+        for &k in children {
             let kid = &d.nodes[k];
             let rect = if !kid.visible {
                 UiRect { x, y, w: 0.0, h: 0.0 }

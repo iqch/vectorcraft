@@ -12,9 +12,9 @@ use craft::ui::form::Field;
 use craft::ui::layout_components::Row;
 use craft::ui::menu::Menu;
 use craft::ui::pickers::{Select, SelectLook};
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, UnitKind};
 use craft::ui::style::TypeRole;
-use craft::ui::text::ZoomField;
+use craft::ui::text::{NumberField, ZoomField};
 use vectorcraft_engine::WindowView;
 
 /// Shows the status bar: zoom, rotation, artboard navigator, the info field with its Show menu, the readouts, Stop,
@@ -317,13 +317,19 @@ fn show_navigation(p: &mut Navigation<'_>, ui: &mut Ui) {
     let label = tl!("View Angle");
     Field::new(label).side(SideLabel::new().kind(LabelKind::Hidden)).show(ui, |ui, _| {
         ui.add_enabled_ui(has_view, |ui| {
-            let value = ui.add(egui::DragValue::new(&mut precise_angle).speed(0.5).range(-180.0..=180.0).suffix("°"));
-            value.widget_info(|| {
-                let mut info = egui::WidgetInfo::drag_value(value.enabled(), precise_angle);
-                info.label = Some(label.to_owned());
-                info
-            });
-            let mut changed = value.changed();
+            let value = NumberField::new(label, Bind::given(Some(precise_angle)))
+                .id_salt("status-bar-view-angle")
+                .unit_kind(UnitKind::Degrees)
+                .range(-180.0..=180.0)
+                .fixed_decimals(2)
+                .show(ui)
+                .value()
+                .copied()
+                .flatten();
+            let mut changed = value.is_some();
+            if let Some(angle) = value {
+                precise_angle = angle;
+            }
             let open = IconButton::new(IconId::new("chevron_down")).label(tl!("View Angle Slider")).show(ui);
             egui::Popup::menu(open.response()).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                 let slider = ui.add(egui::Slider::new(&mut precise_angle, -180.0..=180.0).text(label));

@@ -38,6 +38,7 @@ const BRACKETS_CURLY: &[Chord] = &[
 ];
 const BRACKETS_C: &[Chord] = &[Chord::plain(Key::OpenBracket), Chord::plain(Key::CloseBracket), Chord::plain(Key::C)];
 const NURBS_KEYS: &[Chord] = &[Chord::plain(Key::OpenBracket), Chord::plain(Key::CloseBracket), Chord::plain(Key::C), Chord::plain(Key::K)];
+const NURBS_C_LATCH: &str = "vectorcraft-nurbs-c-latch";
 const CLOSE_BRACKET: &[Chord] = &[Chord::plain(Key::CloseBracket)];
 const PLANES: &[Chord] =
     &[Chord::plain(Key::Num1), Chord::plain(Key::Num2), Chord::plain(Key::Num3), Chord::plain(Key::Num4), Chord::plain(Key::Num5)];
@@ -402,7 +403,9 @@ impl CanvasTool for SessionTool<'_> {
         };
         if follow == PointerKind::DoubleClick {
             let point = pointer_event(follow, pointer, cx).pos;
-            if crate::panels::nurbs::areas::double_click_outside(&mut self.app(), point) { return; }
+            if crate::panels::nurbs::areas::double_click_outside(&mut self.app(), point) {
+                return;
+            }
         }
         let before = self.app().session.tool_id();
         dispatch(&mut self.app(), &PointerEvent { kind: follow, ..up }, self.view);
@@ -444,6 +447,11 @@ impl CanvasTool for SessionTool<'_> {
     }
 
     fn claims(&self) -> ToolClaims {
+        // The framework removes claimed keys from egui's event list. Its held-key
+        // state remains available on release passes, so it can reset this toggle latch.
+        if !craft::ui::runtime::keys::held(&self.ctx).contains(&Key::C) {
+            self.ctx.data_mut(|data| data.remove::<bool>(egui::Id::unique(NURBS_C_LATCH)));
+        }
         let mut app = self.app();
         let view = self.view;
         let claim = |app: &mut VectorcraftApp, key: EngineKey| app.session.tool_claims_key(key, view);
@@ -540,7 +548,9 @@ impl CanvasTool for SessionTool<'_> {
                 }
                 // A NURBS profile/range edit owns Escape before the drawing tool.
                 let mut app = self.app();
-                if crate::panels::nurbs::cancel_range(&mut app, &self.ctx) { return true; }
+                if crate::panels::nurbs::cancel_range(&mut app, &self.ctx) {
+                    return true;
+                }
                 // Escape drops Rearrange waiting for its click.
                 if crate::dialogs::rearrange_artboards::refresh_placement(&mut app) {
                     crate::dialogs::rearrange_artboards::cancel_placement(&mut app);
@@ -562,6 +572,18 @@ impl CanvasTool for SessionTool<'_> {
                 true
             }
             ToolKey::Kept(chord) => {
+                if chord.key == Key::C && self.app().session.tool_id() == "nurbs" {
+                    let already_taken = self.ctx.data_mut(|data| {
+                        let id = egui::Id::unique(NURBS_C_LATCH);
+                        let taken = data.get_temp::<bool>(id).unwrap_or(false);
+                        data.insert_temp(id, true);
+                        taken
+                    });
+                    if already_taken {
+                        // Consume repeats without toggling again or choosing the Cut tool.
+                        return true;
+                    }
+                }
                 engine_key(*chord).is_some_and(|(k, shift)| self.send_key(k, Mods { shift, ..held }) || self.busy_key(k)) || self.again(*chord)
             }
             ToolKey::AltTap => self.send_key(EngineKey::AltTap, held),

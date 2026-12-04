@@ -175,7 +175,9 @@ pub(crate) fn escape(app: &mut VectorcraftApp, ctx: &egui::Context) {
     if !keys::with_window_intents(ctx, false, |window| window.take(Intent::Cancel)) {
         return;
     }
-    if crate::panels::nurbs::cancel_range(app, ctx) { return; }
+    if crate::panels::nurbs::cancel_range(app, ctx) {
+        return;
+    }
     if app.ui.screen_mode == 3 {
         let _ = app.run("view.presentation", json!({}));
         return;

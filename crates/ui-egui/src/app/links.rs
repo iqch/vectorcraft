@@ -36,7 +36,12 @@ impl VectorcraftApp {
     /// Did automation send what is being handled now: a control or MCP request, or a pass that
     /// carries injected input?
     pub(crate) fn automation_is_acting(&self) -> bool {
-        self.is_remote_session() || self.remote_input.active() || self.remote_batch.is_some() || self.remote_fired || self.ui.answering_control || self.ui_ctx.as_ref().is_some_and(|ctx| WindowHost::of(ctx).injected_pass())
+        self.is_remote_session()
+            || self.remote_input.active()
+            || self.remote_batch.is_some()
+            || self.remote_fired
+            || self.ui.answering_control
+            || self.ui_ctx.as_ref().is_some_and(|ctx| WindowHost::of(ctx).injected_pass())
     }
 
     /// Did automation ask for what is being handled now: [`Self::automation_is_acting`], or the

@@ -297,7 +297,11 @@ pub fn start(app: &mut VectorcraftApp, p: &Value, dropped: bool) -> Result<Value
     let name = job.name();
     let insertion = Insertion::of(app).ok_or("no document")?;
     let r = spawn(app, name.clone(), name, dropped, move || job.read().map(|r| Read::Place(Box::new(r), insertion)).map_err(|e| e.to_string()));
-    if r.is_ok() && let Some(pending) = app.placing.pending.last_mut() { pending.find_people = find_people; }
+    if r.is_ok()
+        && let Some(pending) = app.placing.pending.last_mut()
+    {
+        pending.find_people = find_people;
+    }
     r
 }
 
@@ -310,7 +314,11 @@ pub fn start_queue(app: &mut VectorcraftApp, p: &Value, asks: bool) -> Result<Va
     let job = app.session.prepare_place_queue(&params).map_err(|e| e.to_string())?;
     let names = job.names().join(", ");
     let r = spawn(app, names.clone(), names, false, move || job.read().map(|r| Read::Queue(r, asks)).map_err(|e| e.to_string()));
-    if r.is_ok() && let Some(pending) = app.placing.pending.last_mut() { pending.find_people = find_people; }
+    if r.is_ok()
+        && let Some(pending) = app.placing.pending.last_mut()
+    {
+        pending.find_people = find_people;
+    }
     r
 }
 
@@ -539,20 +547,28 @@ fn finish(app: &mut VectorcraftApp, p: &Pending, r: Result<Read, String>) {
             let current = Insertion::of(app);
             let insertion = insertion.or_now(current.as_ref(), app, false);
             insertion.clone().set(app);
-            let r = app.session.place_read(*read).map(|result| {
-                if p.find_people { crate::pose_extract::placed(app, &result); }
-            }).map_err(|e| e.to_string());
+            let r = app
+                .session
+                .place_read(*read)
+                .map(|result| {
+                    if p.find_people {
+                        crate::pose_extract::placed(app, &result);
+                    }
+                })
+                .map_err(|e| e.to_string());
             if let Some(current) = current {
                 current.restore_changed(&insertion, app);
             }
             r
         }
-        Ok(Read::Queue(read, asks)) => {
-            app.session.place_queue_read(read).map(|r| {
+        Ok(Read::Queue(read, asks)) => app
+            .session
+            .place_queue_read(read)
+            .map(|r| {
                 crate::place::show_thumbnails(app, &r, asks);
                 app.place.queue_find_people = p.find_people;
-            }).map_err(|e| e.to_string())
-        }
+            })
+            .map_err(|e| e.to_string()),
         Ok(Read::Paste(paste)) => return finish_paste(app, *paste),
         Err(e) => Err(e),
     };

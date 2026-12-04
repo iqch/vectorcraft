@@ -97,6 +97,9 @@ pub fn run_ui_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<R
     if let Some(result) = crate::pose_extract::command(app, id, p) {
         return Some(result);
     }
+    if let Some(result) = crate::panels::nurbs::json::command(app, id, p) {
+        return Some(result);
+    }
     if let Some(result) = crate::pose::command(app, id, p) {
         return Some(result);
     }

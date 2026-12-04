@@ -368,7 +368,13 @@ impl VectorcraftApp {
     /// The folders this pass may read and write: the automation roots while the pass carries
     /// input the control channel injected, anywhere otherwise.
     fn automation_scope(&self, ctx: &egui::Context) -> Option<Arc<AutomationRoots>> {
-        (self.is_remote_session() || self.remote_input.active() || self.remote_batch.is_some() || self.remote_fired || WindowHost::of(ctx).injected_pass()).then(|| self.automation_roots.clone()).flatten()
+        (self.is_remote_session()
+            || self.remote_input.active()
+            || self.remote_batch.is_some()
+            || self.remote_fired
+            || WindowHost::of(ctx).injected_pass())
+        .then(|| self.automation_roots.clone())
+        .flatten()
     }
 }
 
@@ -428,11 +434,14 @@ impl VectorcraftApp {
             use std::sync::atomic::Ordering;
             if !self.remote_settle_hook {
                 let settled = self.remote_settled.clone();
-                ctx.on_end_pass("vectorcraft remote input settlement", std::sync::Arc::new(move |ui| {
-                    if ui.ctx().viewport_id() == egui::ViewportId::ROOT && !ui.ctx().will_discard() {
-                        settled.store(true, Ordering::Relaxed);
-                    }
-                }));
+                ctx.on_end_pass(
+                    "vectorcraft remote input settlement",
+                    std::sync::Arc::new(move |ui| {
+                        if ui.ctx().viewport_id() == egui::ViewportId::ROOT && !ui.ctx().will_discard() {
+                            settled.store(true, Ordering::Relaxed);
+                        }
+                    }),
+                );
                 self.remote_settle_hook = true;
             }
             if self.remote_settled.swap(false, Ordering::Relaxed) {
@@ -462,8 +471,12 @@ impl VectorcraftApp {
                 // 0.37 carries modifiers as ordered events instead of RawInput.modifiers.
                 let before = self.remote_input.modifiers();
                 let events = self.remote_input.take_frame();
-                if self.remote_input.double_click { self.remote_input.isolate_double_click(ctx); }
-                if !events.is_empty() { self.remote_batch = Some(generation); }
+                if self.remote_input.double_click {
+                    self.remote_input.isolate_double_click(ctx);
+                }
+                if !events.is_empty() {
+                    self.remote_batch = Some(generation);
+                }
                 if ctx.input(|i| i.modifiers) != before {
                     raw.events.push(egui::Event::ModifiersChanged(before));
                 }
@@ -488,8 +501,12 @@ impl VectorcraftApp {
         if let Some(ctx) = self.ui_ctx.clone() {
             let confined = self.automation_scope(&ctx);
             file_access::confine(confined.as_ref(), || {
-                for fired in &out.fired { shortcuts::run_fired(self, &ctx, fired); }
-                for fired in &out.dimmed { shortcuts::run_dimmed(self, &ctx, fired); }
+                for fired in &out.fired {
+                    shortcuts::run_fired(self, &ctx, fired);
+                }
+                for fired in &out.dimmed {
+                    shortcuts::run_dimmed(self, &ctx, fired);
+                }
             });
             self.remote_fired = false;
             menus::model::refresh(self, &ctx);
@@ -513,7 +530,9 @@ impl VectorcraftApp {
     /// merge being computed is applied. With nothing to ask, the window closes and no recovery
     /// copies are left behind.
     pub fn close_decision(&mut self) -> CloseDecision {
-        if self.remote_close_approved() { return CloseDecision::Close; }
+        if self.remote_close_approved() {
+            return CloseDecision::Close;
+        }
         unsaved::finish_pending(self);
         if self.session.script_running() {
             dialogs::script_run::ask_to_close(self);
@@ -651,7 +670,9 @@ impl VectorcraftApp {
         self.run_control(ctx);
         if self.remote_input.pending() || self.remote_batch.is_some() {
             ctx.request_repaint();
-            if self.viewport_hidden(ctx) { WindowHost::of(ctx).paint_while_hidden(); }
+            if self.viewport_hidden(ctx) {
+                WindowHost::of(ctx).paint_while_hidden();
+            }
         }
         // Plug-ins loading on other threads since launch install as their loads finish; until then
         // the host keeps coming back to look again, and once more when the last one installs, for
@@ -775,7 +796,9 @@ impl VectorcraftApp {
     fn ui_frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         // A copy made by injected input is not the user's: the clipboard keeps it inside the app.
-        self.clipboard.set_synthetic(self.is_remote_session() || self.remote_input.active() || self.remote_batch.is_some() || WindowHost::of(&ctx).injected_pass());
+        self.clipboard.set_synthetic(
+            self.is_remote_session() || self.remote_input.active() || self.remote_batch.is_some() || WindowHost::of(&ctx).injected_pass(),
+        );
         // A modal window opened between passes (the macOS menu bar, automation) closes the popups before they draw.
         panel_docking::close_overlays_for_modal(self, &ctx);
         // Whether this pass draws the last step of an action playing at Step by Step.
@@ -823,7 +846,9 @@ impl VectorcraftApp {
             self.ui.follow_screen_mode(shown.screen_mode);
         }
         #[cfg(all(feature = "python", not(target_arch = "wasm32")))]
-        if !ctx.will_discard() { crate::python::show_console(&ctx); }
+        if !ctx.will_discard() {
+            crate::python::show_console(&ctx);
+        }
         panels::learn::locate::tidy(self, &ctx);
         crate::doc_windows::show(self, ui);
         export_progress::show(self, ui);

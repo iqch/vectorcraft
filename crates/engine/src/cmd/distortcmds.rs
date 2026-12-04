@@ -83,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Puppet Warp",
             [],
             None,
-            "{id?|ids? (default: selection), pins: [[x,y]...] (rest bindings), moved: [[x,y]...] (targets), births?: [[x,y]...] (creation positions), angles?: [deg|null...], method?: Basic|PBD|ARAP, resolution?: integer 8..48, expand?: pt, rest?: bool, auto?: bool (ignored)} mesh warp. rest: true replaces the previous warp from its original shape and keeps pins and birth positions for Undo; an empty list removes pins leaving the art as it is",
+            "{id?|ids? (default: selection), pins: [[x,y]...] (rest bindings), moved: [[x,y]...] (targets), births?: [[x,y]...] (creation positions), angles?: [degrees clockwise|null...], method?: Basic|PBD|ARAP, resolution?: integer 8..48, expand?: pt, rest?: bool, auto?: bool (ignored)} mesh warp. rest: true replaces the previous warp from its original shape and keeps pins and birth positions for Undo; an empty list removes pins leaving the art as it is",
             has_doc,
             puppet_warp
         ),
